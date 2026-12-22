@@ -25,9 +25,11 @@ for t in "${targets[@]}"; do
     extra=()
     # gridoxide is compiled from source (tool-configs/gridoxide/Dockerfile), as
     # its published wheel has neither KLU nor IPOPT. By default the source is
-    # the pinned release's tarball from GitHub, checked against its sha256.
-    # To benchmark unreleased work instead, set GRIDOXIDE_REPO to a gridoxide
-    # checkout and GRIDOXIDE_COMMIT to the commit to build (default HEAD);
+    # the pinned commit's tarball from GitHub, checked against its sha256: a
+    # commit of gridoxide's main, as `Model`, which the adapters use, is newer
+    # than its last release (v0.7.0). To benchmark other work instead, set
+    # GRIDOXIDE_REPO to a gridoxide checkout and GRIDOXIDE_COMMIT to the
+    # commit to build (default HEAD);
     # `git archive` exports exactly that commit, never uncommitted work. Either
     # way the tree becomes the `gridoxide` build context.
     if [ "$t" = gridoxide ] || [ "$t" = gridoxide_gpu ]; then
@@ -37,11 +39,10 @@ for t in "${targets[@]}"; do
             commit=$(git -C "$GRIDOXIDE_REPO" rev-parse "${GRIDOXIDE_COMMIT:-HEAD}")
             git -C "$GRIDOXIDE_REPO" archive "$commit" | tar -x -C "$src"
         else
-            version=0.4.0
-            commit=74cd777e2133fa1467cbbd759e115c6416179d20
-            sha256=f35bd9f5df85d15b3bad53c1cdb8a057d923753dd5bb88d4c85cc7012361681f
+            commit=5eb5c8234e5e1a6b67ea583254427615d04dfa80
+            sha256=72cdde07885d1ede7b970f365f139f9ed0a89add662cb28a4c4d7ee419a36115
             curl -sSfL -o "$src/gridoxide.tar.gz" \
-                "https://github.com/m-mirz/gridoxide/archive/refs/tags/v$version.tar.gz"
+                "https://github.com/m-mirz/gridoxide/archive/$commit.tar.gz"
             echo "$sha256  $src/gridoxide.tar.gz" | sha256sum -c --quiet
             tar -xzf "$src/gridoxide.tar.gz" -C "$src" --strip-components=1
             rm "$src/gridoxide.tar.gz"

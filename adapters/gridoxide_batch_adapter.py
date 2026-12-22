@@ -1,76 +1,70 @@
-"""gridoxide: batch power flow through `PowerFlowModel.solve_batch`
-(`native`), Newton-Raphson on rayon threads, in Rust, driven through its
-Python bindings.
+"""gridoxide: batch power flow through `Model.power_flows` (`native`),
+Newton-Raphson on rayon threads, in Rust, driven through its Python bindings.
 
-Input: the base case's `.m` through `PowerFlowModel.from_matpower`, as in the
-power-flow adapter (`adapters/gridoxide_adapter.py`), with its settings
-(backend, `tol=TOLERANCE_PU`, `max_iter=MAX_ITERATIONS`).
+Input: the base case's `.m` through `Model.load`, as in the power-flow
+adapter (`adapters/gridoxide_adapter.py`), with its tolerance and iteration
+limit.
 
-Scenarios: gridoxide's model holds one net injection per bus, generation
-less load, per unit on the case's `baseMVA`; a scenario overrides it. So
-each scenario sets, at every energized bus with a load or an online
-generator, P to the sum of its online generators' scenario `Pg` less its
-scenario `Pd`, and Q to the sum of their `Qg` (the case's; the sweep keeps
-it) less its scenario `Qd`. Exactly the injection the importer computes
-from the case (`src/matpower.rs`), so the zero scenario is the case.
-Joined by MATPOWER bus number (`bus_numbers()`, the bus index's number) and
-gen row, never by position. Built in `load` and handed to the model with
-`set_scenarios` (input data, like the network), so the timed call converts
-nothing.
+Scenarios: a dict per scenario of what it changes, by the model's ids:
+`"loads"`, each load's (`Pd`, `Qd`) in MW and MVAr, and `"generators"`, each
+generator's `Pg` in MW. gridoxide replaces those values and keeps the rest of
+the case, `Qg` included, as the sweep does. Joined by bus number
+(`load <number>`) and gen row (`gen <row>`), each asserted to be in the model,
+the generators at the sweep's bus.
 
 Settings:
-- The timed `solve` is the base case from flat (`solve(init="flat")`, as
-  the power-flow adapter) and then `solve_batch(threads=..., start="last")`:
-  every scenario starts from that solution, the problem's base-case start.
-- `threads`: the thread count. gridoxide hands scenarios to its workers
-  one at a time from a shared counter; each worker keeps one solver and its
-  symbolic factorization across its scenarios. Results do not depend on the
-  thread count, which the oracle checks per thread count.
+- The timed `solve` is one `power_flows(scenarios, start="base")`: gridoxide
+  solves the base case, then every scenario from that solution, the problem's
+  base-case start. It solves that base case from its own start, a
+  constant-admittance linear solve, not from flat: `power_flows` takes no
+  other, and a flat solve before it would count the base case twice. The
+  solution the scenarios start from is the same.
+- `backend`: SuiteSparse KLU (`BACKEND`, see the power-flow adapter).
+- `threads`: the thread count. Each worker keeps one solver and its symbolic
+  factorization across its scenarios, and the model keeps the workers between
+  calls. Results do not depend on the thread count, which the oracle checks
+  per thread count.
+- The scenarios are Python dicts, built in `load`, which `power_flows` reads
+  on every call: it has no way to be given them beforehand (the GPU's session
+  has, `set_scenarios`). That reading runs on one thread and is part of the
+  timed call, so it limits the thread scaling of a sweep.
 - A batch with a scenario that did not converge fails, with the count.
-- `solve_batch` returns one result object per scenario holding its |V| and
-  angle in Rust, every scenario kept; `solution` reads them into arrays,
-  untimed.
+- The voltages come back as two float64 buffers, which numpy views without a
+  copy.
 """
 import numpy as np
 
 from adapters.batch_adapter import BatchAdapter, BatchSolution, base_case, scenarios
-from adapters.gridoxide_adapter import GridoxideAdapter
+from adapters.gridoxide_adapter import BACKEND, GridoxideAdapter, bus_number, gen_id
 from adapters.solver_adapter import MAX_ITERATIONS, TOLERANCE_PU, DidNotConverge
-from cases.matpower import BUS_I, BUS_TYPE, GEN_BUS, GEN_STATUS, ISOLATED, QG, parse_m
 from cases.registry import CASES
 
 
-def overrides(case: str, numbers: list[int]) -> list[list[tuple[int, float, float]]]:
-    """Every scenario as `(bus index, p, q)` overrides, per unit; see the
-    module docstring."""
-    path = CASES[base_case(case)]["file"]
-    mpc = parse_m(path)
-    base = float(mpc["baseMVA"])
-    index = {int(b): i for i, b in enumerate(numbers)}
-    energized = {int(b) for b, t in zip(mpc["bus"][:, BUS_I], mpc["bus"][:, BUS_TYPE]) if t != ISOLATED}
+def changes(case: str, model) -> list[dict]:
+    """Every scenario as gridoxide takes it; see the module docstring."""
     sweep = scenarios(case)
-    n, nb = len(sweep["scale"]), len(numbers)
-    p, q = np.zeros((n, nb)), np.zeros((n, nb))
-    touched = np.zeros(nb, bool)
+    loads = [f"load {int(b)}" for b in sweep["load_bus"]]
+    gens = [gen_id(int(row)) for row in sweep["gen_row"]]
+    missing = [i for i in loads if i not in model.loads]
+    assert not missing, f"no load for {missing[:5]}"
+    for i, bus in zip(gens, sweep["gen_bus"]):
+        gen = model.generators[i]
+        assert gen.node == f"bus {int(bus)}" and gen.in_service, f"{i} is not online at bus {int(bus)}"
+    return [{"loads": dict(zip(loads, zip(pd, qd))), "generators": dict(zip(gens, pg))}
+            for pd, qd, pg in zip(sweep["pd"].tolist(), sweep["qd"].tolist(), sweep["pg"].tolist())]
 
-    gen = mpc["gen"]
-    online = gen[:, GEN_STATUS] > 0
-    assert set(np.flatnonzero(online)) == set(sweep["gen_row"].tolist()), "the sweep's gen rows are the online ones"
-    for k, row in enumerate(sweep["gen_row"]):
-        bus = int(gen[row, GEN_BUS])
-        if bus in energized:
-            i = index[bus]
-            p[:, i] += sweep["pg"][:, k]
-            q[:, i] += gen[row, QG]
-            touched[i] = True
-    for k, bus in enumerate(sweep["load_bus"]):
-        i = index[int(bus)]
-        p[:, i] -= sweep["pd"][:, k]
-        q[:, i] -= sweep["qd"][:, k]
-        touched[i] = True
-    cols = np.flatnonzero(touched)
-    p, q = p[:, cols] / base, q[:, cols] / base
-    return [list(zip(cols.tolist(), p[s].tolist(), q[s].tolist())) for s in range(n)]
+
+def check(found, what: str) -> None:
+    """Raises DidNotConverge, with the count, if any of `found` did not."""
+    bad = sum(s != "converged" for s in found.status)
+    if bad:
+        raise DidNotConverge(f"{bad} of {len(found)} {what} did not converge")
+
+
+def batch_solution(found) -> BatchSolution:
+    """The voltages of a `ModelPowerFlows`, a row per scenario."""
+    vm, va = (np.frombuffer(b).reshape(len(found), len(found.nodes)) for b in (found.v_pu, found.angle))
+    return BatchSolution([bus_number(n) for n in found.nodes], vm, va)
 
 
 class GridoxideBatch(BatchAdapter):
@@ -80,36 +74,25 @@ class GridoxideBatch(BatchAdapter):
     package = GridoxideAdapter.package
     language = GridoxideAdapter.language
     modules = GridoxideAdapter.modules
-    backend = GridoxideAdapter.backend
     mode = "native"
-    settings = GridoxideAdapter.settings | {"mode": "native", "batch_api": "PowerFlowModel.solve_batch",
-                                            "start": "base-case solution (start=\"last\")",
+    settings = GridoxideAdapter.settings | {"backend": BACKEND, "init": "linear (base case)",
+                                            "mode": "native", "batch_api": "Model.power_flows",
+                                            "start": "base-case solution (start=\"base\")",
                                             "threads": "the thread count"}
 
     def load(self, case):
         import gridoxide
-        model = gridoxide.PowerFlowModel.from_matpower(
-            str(CASES[base_case(case)]["file"]), backend=self.backend, tol=TOLERANCE_PU, max_iter=MAX_ITERATIONS)
-        numbers = model.bus_numbers()
-        scen = overrides(case, numbers)
-        model.set_scenarios(scen)
-        return {"model": model, "n": len(scen), "bus_ids": [str(b) for b in numbers], "results": None}
+        model = gridoxide.Model.load(str(CASES[base_case(case)]["file"]))
+        return {"model": model, "scenarios": changes(case, model), "found": None}
 
     def solve(self, model, threads=1):
-        m = model["model"]
         try:
-            m.solve(init="flat")
-        except RuntimeError as e:
+            found = model["model"].power_flows(model["scenarios"], threads=threads, start="base", tol=TOLERANCE_PU,
+                                               max_iter=MAX_ITERATIONS, backend=BACKEND)
+        except ValueError as e:
             raise DidNotConverge(f"base case: {e}") from e
-        results = m.solve_batch(threads=threads, start="last")
-        bad = sum(not r.converged for r in results)
-        if bad:
-            raise DidNotConverge(f"{bad} of {model['n']} scenarios did not converge")
-        model["results"] = results
+        check(found, "scenarios")
+        model["found"] = found
 
     def solution(self, model, case):
-        results = model["results"]
-        vm = np.array([r.voltage_mag for r in results])
-        va = np.rad2deg(np.array([r.voltage_ang for r in results]))
-        assert vm.shape == (model["n"], len(model["bus_ids"]))
-        return BatchSolution(model["bus_ids"], vm, va)
+        return batch_solution(model["found"])

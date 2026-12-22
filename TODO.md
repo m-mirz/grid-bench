@@ -31,7 +31,9 @@ rounds are 3 to 50 % of a run's wall time.
   machines as a note, not to rescale anything.
 - gridoxide_gpu's results report version 0.3.0: built from 1dd1c96, which
   differs from v0.4.0 only in its version numbers. The next rerun at the
-  pinned release corrects the label, and records the commit on DC too.
+  pinned commit replaces them, and records the commit on DC too.
+- gridoxide's published results, CPU and GPU, are from before its `Model` API,
+  which the adapters now use. Rerun both tools.
 - `docker/build.sh <tool>` does not build the harness image, which
   `run_single.sh`'s prep needs; without it every input is missing and the
   run records only failures.

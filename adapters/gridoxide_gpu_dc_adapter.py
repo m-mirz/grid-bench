@@ -11,17 +11,15 @@ gridoxide's DC N-1 on an NVIDIA GPU (its `gpu` feature, gridoxide-gpu's
 session; per chunk of outages one solve with a right-hand side per outage
 (the angle response to a unit transfer across the outaged branch), then
 kernels for each outage's transfer and its angles and flows, the same
-arithmetic as the CPU's `dc_contingencies` (adapters/gridoxide_dc_adapter.py,
-PR #28). The chunks run through page-locked staging over two streams, so a
-chunk's copy to the host overlaps the next one's compute: on
-case9241pegase#dcn1-full the angles and flows are 2.9 GB, and bringing them
-to the host is most of the time.
+arithmetic as the CPU's `contingencies` (adapters/gridoxide_dc_adapter.py). The
+chunks run through page-locked staging over two streams, so a chunk's copy to
+the host overlaps the next one's compute: on case9241pegase#dcn1-full the
+angles and flows are 2.9 GB, and bringing them to the host is most of the time.
 
-Input and joins: the CPU adapter's. `PowerFlowModel.from_matpower` with
-`method="dc"` on the case's `.m` (MATPOWER's DC model, shunt conductance as
-load), buses by MATPOWER bus number (`bus_numbers()`), branches by row of
-the branch matrix (`branch_rows()`), both asserted; the outages by branch
-row, each row's buses asserted against the outage file's.
+Input and joins: the CPU adapter's. `Model.load` on the case's `.m`, buses by
+MATPOWER bus number and branches by row of the branch matrix, from the ids the
+session gives its rows (`nodes`, `branches`); each outage's buses asserted
+against the outage file's.
 
 Settings:
 - The timed call is `solve_contingencies(outages)`: the base case's DC
@@ -29,8 +27,8 @@ Settings:
   outage on the device, and the angles and flows on the host as read-only
   float64 buffers, which numpy views without a copy. The session (cuDSS's
   analysis and factorization, the device buffers) is built in `load`, as the
-  CPU adapter's factorization is not: it is rebuilt by `reset()` in that
-  adapter's timed call, about 35 ms on case9241pegase.
+  CPU adapter's factorization is not: `dc_power_flow()` makes it in that
+  adapter's timed call.
 - `capacity=1024` outages per chunk: 512 and 2048 timed slower on
   case9241pegase#dcn1-full (gridoxide's plans/GPU_DC_PLAN.md).
 - FP64, cuDSS's default settings.
@@ -54,13 +52,12 @@ adapter's 617; in gridoxide's own bench, which frees outside the clock,
 234 against 324 ms. The CPU adapter also rebuilds its factorization in the
 call (about 35 ms there), which this one keeps in its session.
 """
-import numpy as np
-
-from adapters.batch_adapter import base_case, outages
-from adapters.dc_adapter import DcAdapter, DcContingencyAdapter, DcSolution
+from adapters.batch_adapter import base_case
+from adapters.dc_adapter import DcAdapter, DcContingencyAdapter
+from adapters.gridoxide_dc_adapter import dc_solution, outage_arrays
 from adapters.gridoxide_gpu_adapter import GridoxideGpu
+from adapters.gridoxide_n1_adapter import outage_ids
 from adapters.solver_adapter import DidNotConverge
-from cases.matpower import BUS_I, F_BUS, T_BUS, parse_m
 from cases.registry import CASES
 
 CAPACITY = 1024
@@ -69,20 +66,13 @@ CAPACITY = 1024
 class GridoxideGpuDc(GridoxideGpu, DcAdapter):
     settings = {"method": "dc, the reduced solve on the device", "api": "GpuDcSolver.solve_single",
                 "linear_solver": "cudss", "precision": "fp64", "capacity": 1,
-                "shunt_conductance": "as load (MATPOWER)", "reader": "from_matpower (.m)",
+                "shunt_conductance": "as load (MATPOWER)", "reader": "Model.load (.m)",
                 "commit": GridoxideGpu.settings["commit"]}
 
     def load(self, case):
         import gridoxide
-        path = CASES[base_case(case)]["file"]
-        mpc = parse_m(path)
-        model = gridoxide.PowerFlowModel.from_matpower(str(path), method="dc")
-        numbers = model.bus_numbers()
-        assert numbers == [int(b) for b in mpc["bus"][:, BUS_I]], "one bus per row of mpc.bus, in order"
-        rows = model.branch_rows()
-        assert len(set(rows)) == len(rows) == model.n_branches, "one flat branch per in-service row"
-        return {"model": model, "gpu": gridoxide.GpuDcSolver(model, capacity=1),
-                "bus_ids": [str(b) for b in numbers], "rows": rows, "base": float(mpc["baseMVA"]), "out": None}
+        model = gridoxide.Model.load(str(CASES[base_case(case)]["file"]))
+        return {"model": model, "gpu": gridoxide.GpuDcSolver(model, capacity=1), "out": None}
 
     def solve(self, model):
         try:
@@ -92,8 +82,7 @@ class GridoxideGpuDc(GridoxideGpu, DcAdapter):
 
     def solution(self, model, case):
         angles, flows, _ = model["out"]
-        return DcSolution(model["bus_ids"], np.rad2deg(np.asarray(angles)), model["rows"],
-                          np.asarray(flows) * model["base"])
+        return dc_solution(model["gpu"].nodes, model["gpu"].branches, angles, flows)
 
 
 class GridoxideGpuDcN1(GridoxideGpu, DcContingencyAdapter):
@@ -101,35 +90,19 @@ class GridoxideGpuDcN1(GridoxideGpu, DcContingencyAdapter):
     threaded = False
     settings = {"method": "LODF, angles and flows, on the device", "api": "GpuDcSolver.solve_contingencies",
                 "linear_solver": "cudss", "precision": "fp64", "capacity": CAPACITY,
-                "reader": "from_matpower (.m)", "commit": GridoxideGpu.settings["commit"]}
+                "reader": "Model.load (.m)", "commit": GridoxideGpu.settings["commit"]}
 
     def load(self, case):
         import gridoxide
-        path = CASES[base_case(case)]["file"]
-        mpc = parse_m(path)
-        model = gridoxide.PowerFlowModel.from_matpower(str(path), method="dc")
-        numbers = model.bus_numbers()
-        assert numbers == [int(b) for b in mpc["bus"][:, BUS_I]], "one bus per row of mpc.bus, in order"
-        rows = model.branch_rows()
-        assert len(set(rows)) == len(rows) == model.n_branches, "one flat branch per in-service row"
-        flat = {row: k for k, row in enumerate(rows)}
-        out = outages(case)
-        branch = mpc["branch"]
-        for row, f, t in zip(out["branch_row"], out["from_bus"], out["to_bus"]):
-            assert (int(branch[row, F_BUS]), int(branch[row, T_BUS])) == (int(f), int(t)), f"row {row}"
-        return {"gpu": gridoxide.GpuDcSolver(model, capacity=CAPACITY), "bus_ids": [str(b) for b in numbers],
-                "rows": rows, "base": float(mpc["baseMVA"]),
-                "outages": [flat[int(row)] for row in out["branch_row"]], "va": None, "pf": None}
+        model = gridoxide.Model.load(str(CASES[base_case(case)]["file"]))
+        gpu = gridoxide.GpuDcSolver(model, capacity=CAPACITY)
+        return {"gpu": gpu, "outages": outage_ids(case, model), "nodes": gpu.nodes, "branches": gpu.branches,
+                "va": None, "pf": None}
 
     def solve(self, model, threads=1):
         assert threads == 1, "one GPU: threads are not a setting"
-        angles, flows, solved = model["gpu"].solve_contingencies(model["outages"])
-        if not all(solved):
-            k = solved.index(False)
-            raise DidNotConverge(f"outage {k} (branch {model['outages'][k]}) is radial: no post-outage state")
-        n = len(model["outages"])
-        model["va"] = np.frombuffer(angles).reshape(n, len(model["bus_ids"]))
-        model["pf"] = np.frombuffer(flows).reshape(n, len(model["rows"]))
+        found = model["gpu"].solve_contingencies(model["outages"])
+        model["va"], model["pf"] = outage_arrays(found, model["outages"], model["nodes"], model["branches"])
 
     def solution(self, model, case):
-        return DcSolution(model["bus_ids"], np.rad2deg(model["va"]), model["rows"], model["pf"] * model["base"])
+        return dc_solution(model["nodes"], model["branches"], model["va"], model["pf"])

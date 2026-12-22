@@ -10,25 +10,21 @@ the host reads back one ‖F‖∞ per scenario and drops the converged ones fro
 the masks of the next. Its own image (tool-configs/gridoxide_gpu), built
 from a pinned commit; results go to `results-docker/gpu/`.
 
-Input: `PowerFlowModel.from_matpower` on `cases.prep`'s `.m` (`m_path`),
-gridoxide's own MATPOWER reader, with `tol=TOLERANCE_PU` and
-`max_iter=MAX_ITERATIONS`. Bus ids: `bus_numbers()`, one per MATPOWER bus
-(asserted). Scenarios: each bus's injection is the base case's
-(`bus_spec()`, per unit, net generation minus load) plus the scenario's
-change from the case, `(ΔPg − ΔPd, −ΔQd) / baseMVA`, generators summed by
-`gen_bus` and loads by `load_bus`, joined by bus number: the change, not a
-rebuilt injection, so that whatever gridoxide's importer makes of the case
-is left as it is (rule 4). Written into the session in `load`
-(`set_scenarios`, the conversion of the Python lists not timed, as
-gpusim2grid's `set_injections_from_elements`).
+Input: `Model.load` on `cases.prep`'s `.m` (`m_path`), gridoxide's own
+MATPOWER reader, with `tol=TOLERANCE_PU` and `max_iter=MAX_ITERATIONS`.
+Scenarios and joins: the CPU batch adapter's (`changes` in
+adapters/gridoxide_batch_adapter.py), each load's `Pd` and `Qd` and each
+generator's `Pg` by id. Written into the session in `load` (`set_scenarios`,
+the conversion of the Python dicts not timed, as gpusim2grid's
+`set_injections_from_elements`).
 
 Settings:
-- The timed call is gridoxide's solve of the base case from flat start
-  (`solve(init="flat")`), then `solve_batch()` and the voltages' copy to the
-  host (`voltages()`, two float64 buffers). The session's scenarios start
-  from that same solution, computed the same way in `load`, since a session
-  takes its start when it is built (as gpusim2grid's); repeating the solve
-  in the call counts the base case, as the problem asks.
+- The timed call is gridoxide's solve of the base case on the CPU from flat
+  start (`power_flow(init="flat")`), then `solve_sweep()`, which copies the
+  voltages to the host (two float64 buffers). The session's scenarios start
+  from the base case's solution as computed in `load`, since a session takes
+  its start when it is built (as gpusim2grid's); repeating the solve in the
+  call counts the base case, as the problem asks.
 - Adaptive stopping, gridoxide's default: every scenario to `TOLERANCE_PU`
   (‖F‖∞ in per unit) or `MAX_ITERATIONS`, never a fixed step count. A
   scenario that does not converge raises DidNotConverge with the count.
@@ -59,7 +55,7 @@ Settings:
 - One GPU, the one docker-compose passes in (`GRID_BENCH_GPU`);
   `dependencies` records it with the driver, the CUDA runtime and cuDSS.
 
-Results (A100-SXM4-40GB, cuDSS 1.0.0, `results-docker/gpu/`; s a call,
+Results (A100-SXM4-40GB, gridoxide 1dd1c96, cuDSS 1.0.0, `results-docker/gpu/`; s a call,
 gpusim2grid and lightsim2grid on its 30 threads as of their last run on the
 same machine, "rejected" where the oracle does): every scenario of every sweep
 accepted, the only GPU tool here of which that holds.
@@ -85,44 +81,9 @@ plans/GPU_BATCH_PLAN.md, "Correction: A fails on 0.8.0"), which is why
 gridoxide-gpu refuses it, and four fixed steps. Here a scenario takes 3 to 12
 steps, most of them chord steps, a column of a shared solve each.
 """
-import numpy as np
-
-from adapters.batch_adapter import BatchAdapter, BatchSolution, base_case, scenarios
-from adapters.gridoxide_gpu_adapter import CAPACITY, CHORD_BELOW, CHORD_STEPS, GridoxideGpu, session
-from adapters.solver_adapter import DidNotConverge
-from cases.matpower import BUS_I, GEN_BUS, PD, PG, QD, parse_m
-from cases.registry import CASES
-
-
-def injections(case: str, model) -> list[list[tuple[int, float, float]]]:
-    """Every scenario's per-unit injections, as `solve_batch` takes them:
-    the base case's plus the scenario's change, at every bus a load or an
-    online generator of the sweep sits at."""
-    mpc = parse_m(CASES[base_case(case)]["file"])
-    sweep = scenarios(case)
-    index = {int(b): i for i, b in enumerate(model.bus_numbers())}
-    _, p_base, q_base = model.bus_spec()
-    pd_case = dict(zip(mpc["bus"][:, BUS_I].astype(int), mpc["bus"][:, PD]))
-    qd_case = dict(zip(mpc["bus"][:, BUS_I].astype(int), mpc["bus"][:, QD]))
-    load = np.array([index[int(b)] for b in sweep["load_bus"]], dtype=np.int64)
-    gen = np.array([index[int(b)] for b in sweep["gen_bus"]], dtype=np.int64)
-    assert np.array_equal(mpc["gen"][sweep["gen_row"], GEN_BUS].astype(int), sweep["gen_bus"].astype(int))
-    pd0 = np.array([pd_case[int(b)] for b in sweep["load_bus"]])
-    qd0 = np.array([qd_case[int(b)] for b in sweep["load_bus"]])
-    pg0 = mpc["gen"][sweep["gen_row"], PG]
-    buses = np.union1d(load, gen)
-    base_mva = mpc["baseMVA"]
-    out = []
-    for k in range(len(sweep["scale"])):
-        dp = np.zeros(len(p_base))
-        dq = np.zeros(len(p_base))
-        np.add.at(dp, gen, sweep["pg"][k] - pg0)
-        np.add.at(dp, load, -(sweep["pd"][k] - pd0))
-        np.add.at(dq, load, -(sweep["qd"][k] - qd0))
-        p = np.asarray(p_base)[buses] + dp[buses] / base_mva
-        q = np.asarray(q_base)[buses] + dq[buses] / base_mva
-        out.append(list(zip(buses.tolist(), p.tolist(), q.tolist())))
-    return out
+from adapters.batch_adapter import BatchAdapter, base_case
+from adapters.gridoxide_batch_adapter import batch_solution, changes, check
+from adapters.gridoxide_gpu_adapter import CAPACITY, CHORD_BELOW, CHORD_STEPS, GridoxideGpu, session, solve_base
 
 
 class GridoxideGpuBatch(GridoxideGpu, BatchAdapter):
@@ -134,20 +95,16 @@ class GridoxideGpuBatch(GridoxideGpu, BatchAdapter):
                                         "start": "base-case solution", "capacity": CAPACITY}
 
     def load(self, case):
-        model, gpu, ids = session(base_case(case))
-        gpu.set_scenarios(injections(case, model))
-        return {"model": model, "gpu": gpu, "ids": ids, "n": len(scenarios(case)["scale"]), "v": None}
+        model, gpu = session(base_case(case))
+        gpu.set_scenarios(changes(case, model))
+        return {"model": model, "gpu": gpu, "found": None}
 
     def solve(self, model, threads=1):
         assert threads == 1, "one GPU: threads are not a setting"
-        model["model"].solve(init="flat")
-        results = model["results"] = model["gpu"].solve_sweep()
-        failed = sum(not r.converged for r in results)
-        if failed:
-            raise DidNotConverge(f"{failed} of {len(results)} scenarios not below tolerance")
-        model["v"] = model["gpu"].voltages()
+        solve_base(model["model"])
+        found = model["gpu"].solve_sweep()
+        check(found, "scenarios")
+        model["found"] = found
 
     def solution(self, model, case):
-        n, ids = model["n"], model["ids"]
-        vm, va = (np.frombuffer(b).reshape(n, len(ids)) for b in model["v"])
-        return BatchSolution(ids, vm, np.rad2deg(va))
+        return batch_solution(model["found"])
