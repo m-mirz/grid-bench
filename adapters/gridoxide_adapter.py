@@ -37,9 +37,10 @@ Settings:
 - Built from a gridoxide commit, not a release (docker/build.sh): `Model` with
   these calls is newer than the last release, v0.7.0, and the commit still
   calls itself 0.7.0. It is in `settings`. Release profile, no target-cpu.
-- `power_flow` returns the whole solution by id (voltages, the flows of every
-  branch, the output of every generator) as Python dicts, and has no call that
-  leaves it in Rust, so making them is part of the timed solve.
+- `power_flow` solves for the voltages, which stay in Rust. What its result
+  gives by id (voltages, the flows of every branch, the output of every
+  generator) is worked out, and made into Python dicts, when it is first read:
+  `solution` reads the voltages, outside the timed solve.
 """
 import os
 

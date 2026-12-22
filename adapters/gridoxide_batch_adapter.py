@@ -27,7 +27,8 @@ Settings:
 - The scenarios are Python dicts, built in `load`, which `power_flows` reads
   on every call: it has no way to be given them beforehand (the GPU's session
   has, `set_scenarios`). That reading runs on one thread and is part of the
-  timed call, so it limits the thread scaling of a sweep.
+  timed call, 5 to 7 % of it on 8 threads, so it limits the thread scaling of
+  a sweep.
 - A batch with a scenario that did not converge fails, with the count.
 - The voltages come back as two float64 buffers, which numpy views without a
   copy.

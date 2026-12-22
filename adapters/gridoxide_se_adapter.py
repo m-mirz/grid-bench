@@ -36,15 +36,14 @@ Settings:
   solve of the network, a DC state and the flat state, each with and without
   the measured magnitudes applied, the plausible one the measurements fit
   best; not always flat.
-- `state_estimation` returns the whole estimate by id (voltages, the flows of
-  every branch, a residual per measurement, the chi-squared test) as Python
-  objects, and has no call that leaves it in Rust, so making them is part of
-  the timed solve.
-- The model keeps no estimator between calls: each one lays out the state,
-  builds the measurement rows and runs KLU's symbolic analysis anew, and
-  factorizes the gain matrix once more for the chi-squared test. That is part
-  of the timed solve, and about two thirds of it on case1354pegase~noisy and
-  case2869pegase~noisy.
+- `state_estimation` solves for the state, which stays in Rust. What its
+  result gives by id (voltages, the flows of every branch, a residual per
+  measurement) is made into Python objects when it is first read: `solution`
+  reads the voltages, outside the timed solve.
+- The model keeps the network, the states the start is chosen from and the
+  estimator, with KLU's symbolic analysis, between calls, until anything but a
+  measured value changes. The warm-up solve makes them; a timed solve chooses
+  its start again and iterates from there, never from the last estimate.
 
 Results: see the benchmark JSON; first host run in the commit message that
 switched this adapter to the `.m`.

@@ -39,8 +39,8 @@ for t in "${targets[@]}"; do
             commit=$(git -C "$GRIDOXIDE_REPO" rev-parse "${GRIDOXIDE_COMMIT:-HEAD}")
             git -C "$GRIDOXIDE_REPO" archive "$commit" | tar -x -C "$src"
         else
-            commit=5eb5c8234e5e1a6b67ea583254427615d04dfa80
-            sha256=72cdde07885d1ede7b970f365f139f9ed0a89add662cb28a4c4d7ee419a36115
+            commit=d3c1bceee5c647978eaeb6f657127d7a1f45fb8c
+            sha256=a8bff593af5b825e948271308a2ac0e2c68540979657c23f8ed52c3bd0aa3de0
             curl -sSfL -o "$src/gridoxide.tar.gz" \
                 "https://github.com/m-mirz/gridoxide/archive/$commit.tar.gz"
             echo "$sha256  $src/gridoxide.tar.gz" | sha256sum -c --quiet

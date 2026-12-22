@@ -26,9 +26,8 @@ Settings:
   power flow on the CPU (one sparse solve, the session's `DcSolver`), every
   outage on the device, and the angles and flows on the host as read-only
   float64 buffers, which numpy views without a copy. The session (cuDSS's
-  analysis and factorization, the device buffers) is built in `load`, as the
-  CPU adapter's factorization is not: `dc_power_flow()` makes it in that
-  adapter's timed call.
+  analysis and factorization, the device buffers) is built in `load`; the CPU
+  adapter's model makes its factorization in the untimed warm-up solve.
 - `capacity=1024` outages per chunk: 512 and 2048 timed slower on
   case9241pegase#dcn1-full (gridoxide's plans/GPU_DC_PLAN.md).
 - FP64, cuDSS's default settings.
@@ -36,21 +35,19 @@ Settings:
   none of these outages islands the grid (`cases.contingency`).
 - Thread count: not a setting (one GPU); the host copies use every core.
 
-Results (A100-SXM4-40GB, gridoxide 5d14426, cuDSS 1.0.0; ms per call, the
-CPU adapter on 30 threads and ToOp on the same machine): every case
+Results (A100-SXM4-40GB, gridoxide d3c1bce, cuDSS 1.0.0; median ms per call,
+the CPU adapter on 30 threads and ToOp on the same machine): every case
 accepted, angles graded, within 8.2e-10 MW.
 
     case                       gridoxide (GPU)  gridoxide (CPU, 30)  ToOp (GPU, flows only)
-    case9241pegase#dcn1        9.8              74                   51, rejected
-    case1354pegase#dcn1-full   7.3              17                   55
-    case2869pegase#dcn1-full   53               65                   112, rejected
-    case9241pegase#dcn1-full   529              617                  893, rejected
+    case9241pegase#dcn1        12               15                   51, rejected
+    case1354pegase#dcn1-full   7.5              11                   55
+    case2869pegase#dcn1-full   58               59                   112, rejected
+    case9241pegase#dcn1-full   554              654                  893, rejected
 
 The call includes freeing the previous call's result when the adapter
-replaces it, about 300 ms of the 529 (2.9 GB) and the same in the CPU
-adapter's 617; in gridoxide's own bench, which frees outside the clock,
-234 against 324 ms. The CPU adapter also rebuilds its factorization in the
-call (about 35 ms there), which this one keeps in its session.
+replaces it: about 340 ms on case9241pegase#dcn1-full (2.9 GB), in the CPU
+adapter's as well.
 """
 from adapters.batch_adapter import base_case
 from adapters.dc_adapter import DcAdapter, DcContingencyAdapter

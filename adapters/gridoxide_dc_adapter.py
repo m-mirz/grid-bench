@@ -11,20 +11,20 @@ its rows (`nodes`, `branches`), which are the MATPOWER bus number and the row
 in the `.m`'s branch matrix; the outages' buses are asserted.
 
 Settings:
-- DC power flow: one `dc_power_flow()`. Every call factorizes the reduced
-  susceptance matrix, for the power flow and again for the sensitivity
-  factors its result offers, then solves: the model keeps no DC
-  factorization between calls. A tool that keeps its own (lightsim2grid)
-  does less per solve. Angles in degrees, from-end flows in MW.
+- DC power flow: one `dc_power_flow()`. The model keeps the factorizations of
+  the reduced susceptance matrix, for the power flow and for the sensitivity
+  factors its result offers, until a branch or an angle reference changes. The
+  warm-up solve makes them; a timed solve is one solve against them, the
+  angles and the flows. Angles in degrees, from-end flows in MW, made into
+  Python lists when `solution` reads them.
 - DC N-1 (`native`, angles and flows, threaded): `dc_power_flow()`, then
   `contingencies(outages, threads)` on its result, every outage in one call:
   per outage one triangular solve for the angle response to a unit transfer
   across the branch, and from it the angles and the flows after the outage
   (the base plus the transfer the removed branch would carry, which is the
   LODF column times its base flow for the flows), the outages in parallel on
-  `threads` workers. The factorization and the workers are the result's, so
-  both are made anew in each timed call. All of it is the timed call, the
-  readout included: the two arrays come back as read-only float64 buffers
+  `threads` workers. The model keeps the factorization and the workers between
+  calls. All else is the timed call, the readout included: the two arrays come back as read-only float64 buffers
   that numpy views without a copy (case9241pegase#dcn1-full's are 2.9 GB).
   The oracle grades angles and flows.
 - An outage `contingencies` reports unsolved (a radial branch: no post-outage
@@ -63,7 +63,7 @@ class GridoxideDc(DcAdapter):
     package = GridoxideAdapter.package
     language = GridoxideAdapter.language
     modules = GridoxideAdapter.modules
-    settings = {"method": "dc", "api": "Model.dc_power_flow", "factorization": "every solve",
+    settings = {"method": "dc", "api": "Model.dc_power_flow", "factorization": "kept by the model",
                 "reader": "Model.load (.m)", "shunt_conductance": "as load (MATPOWER)",
                 "commit": GridoxideAdapter.settings["commit"]}
 
