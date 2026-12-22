@@ -1,5 +1,5 @@
 # The gridoxide image: the shared base plus gridoxide compiled from source
-# with its SuiteSparse KLU backend. Built by docker/build.sh in place of
+# with its SuiteSparse KLU backend as an option. Built by docker/build.sh in place of
 # docker/tool.dockerfile.
 #
 # The source is a named build context, `gridoxide`: the source tree of the
@@ -41,10 +41,9 @@ ENV PATH="/env/.venv/bin:${PATH}"
 # gridoxide's release profile (opt-level 3), with:
 # - `python`: the bindings, which include the MATPOWER reader;
 # - `klu`: SuiteSparse KLU, vendored in the source tree and compiled by the
-#   `cc` crate at the same opt-level, for the batch, N-1 and state-estimation
-#   benchmarks. lightsim2grid and p3s factor with KLU too, so the columns
-#   differ by their code, not their sparse solver. A single power flow runs
-#   gridoxide's Rust port of it (adapters/gridoxide_adapter.py).
+#   `cc` crate at the same opt-level, for a comparison run with
+#   GRIDOXIDE_BACKEND=klu. The benchmarks run gridoxide's Rust port of it,
+#   which every build has (adapters/gridoxide_adapter.py).
 # - `opf-ipopt`: the AC-OPF's IPOPT backend, linked against /opt/ipopt,
 #   which the runtime image copies; so the wheel is not repaired
 #   (`--auditwheel skip`) and is only for this image.

@@ -31,7 +31,7 @@ Settings:
 - `suspects=0`: no normalized residuals. By default gridoxide computes the 20
   worst with every estimate, which is bad-data analysis, not the estimate.
 - `tol=SE_TOLERANCE` on the largest state update, `max_iter=MAX_ITERATIONS`.
-- `backend`: SuiteSparse KLU (`BACKEND`, see the power-flow adapter).
+- `backend`: `klu_native` (`BACKEND`, see the power-flow adapter).
 - Start (hardcoded, not settable from Python), on every call: of a linear
   solve of the network, a DC state and the flat state, each with and without
   the measured magnitudes applied, the plausible one the measurements fit

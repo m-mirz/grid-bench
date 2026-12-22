@@ -17,7 +17,7 @@ Settings:
   base-case start. The base case is solved from gridoxide's own linear start,
   not from flat, as in the batch adapter (`adapters/gridoxide_batch_adapter.py`),
   which says why.
-- `backend`: SuiteSparse KLU (`BACKEND`, see the power-flow adapter).
+- `backend`: `klu_native` (`BACKEND`, see the power-flow adapter).
 - `threads`: the thread count. Each worker takes an outage's branches off
   its copy of the intact Y-bus in place, updates only the Jacobian entries
   they touch, solves, and restores both, so its symbolic factorization and

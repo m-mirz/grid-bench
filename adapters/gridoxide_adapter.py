@@ -19,12 +19,12 @@ the unconverted numbers. gridoxide also reads CGMES; that family is not run
 yet, since this adapter was added for the MATPOWER comparison only.
 
 Settings:
-- Linear solver: `klu_native`, gridoxide's Rust port of SuiteSparse KLU, the
-  one `Model.power_flow` uses; it takes no `backend`. The batch, N-1 and
-  state-estimation calls do, and run SuiteSparse KLU itself through FFI
-  (`backend="klu"`, `BACKEND` below), the solver lightsim2grid and p3s factor
-  with, so those columns differ by their code. `GRIDOXIDE_BACKEND` picks
-  another there for a comparison run. The model keeps the admittance matrix
+- Linear solver: `klu_native`, gridoxide's Rust port of SuiteSparse KLU and
+  its default. `Model.power_flow` uses it and takes no `backend`; the batch,
+  N-1 and state-estimation calls do, and are given the same (`BACKEND`
+  below). lightsim2grid and p3s factor with SuiteSparse KLU itself: the same
+  algorithm, other code. `GRIDOXIDE_BACKEND=klu` runs those calls on it
+  through FFI, for a comparison. The model keeps the admittance matrix
   and the symbolic factorization between solves, as lightsim2grid does its own.
 - `init="flat"`: |V| = 1 p.u. and zero angle at every PQ bus, the setpoints
   elsewhere, on every solve. gridoxide's default starts from a
@@ -47,7 +47,7 @@ from adapters.solver_adapter import MAX_ITERATIONS, TOLERANCE_PU, DidNotConverge
 from cases.registry import CASES
 
 # The linear solver of the calls that take one: batch, N-1, state estimation.
-BACKEND = os.environ.get("GRIDOXIDE_BACKEND", "klu")
+BACKEND = os.environ.get("GRIDOXIDE_BACKEND", "klu_native")
 
 
 def bus_number(node: str) -> str:

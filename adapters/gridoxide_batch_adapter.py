@@ -19,7 +19,7 @@ Settings:
   constant-admittance linear solve, not from flat: `power_flows` takes no
   other, and a flat solve before it would count the base case twice. The
   solution the scenarios start from is the same.
-- `backend`: SuiteSparse KLU (`BACKEND`, see the power-flow adapter).
+- `backend`: `klu_native` (`BACKEND`, see the power-flow adapter).
 - `threads`: the thread count. Each worker keeps one solver and its symbolic
   factorization across its scenarios, and the model keeps the workers between
   calls. Results do not depend on the thread count, which the oracle checks
