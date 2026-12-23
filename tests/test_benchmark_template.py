@@ -24,6 +24,16 @@ def test_a_slow_solve_is_timed_once(benchmark, monkeypatch):
     assert benchmark.stats.stats.rounds == 1 and len(calls) == 2
 
 
+def test_a_warm_up_that_compiled_is_not_a_slow_solve(benchmark, monkeypatch):
+    """The first call slow, the second still settling, the rest fast: neither
+    of the first two is a round, and the rounds are a fast solve's."""
+    clock, seconds = SimpleNamespace(now=0.0), iter([90.0, 0.385])
+    monkeypatch.setattr(template.time, "perf_counter", lambda: clock.now)
+    monkeypatch.setattr(benchmark, "_timer", lambda: clock.now)
+    template._time_warm(benchmark, lambda: setattr(clock, "now", clock.now + next(seconds, 0.125)))
+    assert benchmark.stats.stats.data == [0.125] * 16   # TARGET_SECONDS of them
+
+
 def test_rounds_are_timed_by_the_tools_own_clock(benchmark, monkeypatch):
     clock = SimpleNamespace(now=0.0)
     monkeypatch.setattr(benchmark, "_timer", lambda: clock.now)

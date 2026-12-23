@@ -13,11 +13,6 @@ rounds are 3 to 50 % of a run's wall time.
   other tools likewise, then consider one memory child per session that
   measures every case in turn (load, solve, release, reset `VmHWM`),
   after checking that a case's peak does not carry over to the next.
-- The first solve test of a session can get one round: its warm-up
-  includes the compilation, exceeds `SLOW_SOLVE_SECONDS` and skips the
-  calibration (examodelspower_gpu's case14 OPF: 1 round, 385 ms, against
-  81 ms the run before). A second, untimed warm-up when the first exceeds
-  the threshold would separate compilation from a slow solve.
 - `SLOW_SOLVE_SECONDS = 30`: a 29 s solve still gets a warm-up and 5
   rounds; 57 passing tests take over 60 s in total. 10 s would cut those
   with no visible change in a median.

@@ -32,12 +32,17 @@ the tool can read (selected by `--groups` / `--cases`, see conftest.py):
   solve (JIT, first symbolic factorization), then enough timed rounds to
   fill `TARGET_SECONDS`, clamped to [MIN_ROUNDS, MAX_ROUNDS] (the first of
   them sets that count, and counts as a round), or 1 round
-  and no calibration solve if the warm-up alone took longer than
+  if the warm-up and that round each took longer than
   `SLOW_SOLVE_SECONDS` (an OPF of a few thousand buses in a Python solver
   takes a minute; eight of them per case made one tool's sweep take an
   hour, and repeats do not change a minute-long median). Outside OPF it
   applies to VeraGrid's state estimation on mvlv29840~exact (152 s) and can
-  to PyPSA's power flow on mvlv29840 (29 s). The solution of the last round is
+  to PyPSA's power flow on mvlv29840 (29 s).
+  A slow warm-up before a fast round was compilation (a GPU tool's kernels,
+  Julia's JIT on a session's first case), not a slow solve: that round is
+  then a second warm-up, and the rounds are as many as for any fast solve
+  (examodelspower_gpu's case14 OPF had one round, of 385 ms, where a run
+  before had measured 81 ms). The solution of the last round is
   graded by the oracle and attached to the record.
 
 A tool in a process of its own (`SolverAdapter.clock`) is timed by that
@@ -139,22 +144,31 @@ def _skip_too_slow(adapter, case: str) -> None:
 def _time_warm(benchmark, call, setup=None) -> None:
     """Warm-up, then the timed rounds of a solve or an export; see the module
     docstring. `setup` runs untimed before every call."""
-    def once() -> tuple[float, float]:
-        """Seconds on the record's own clock (`_record`) and on the wall."""
+    walls = []
+
+    def timed_call() -> None:
+        t0 = time.perf_counter()
+        call()
+        walls.append(time.perf_counter() - t0)
+
+    def once() -> float:
+        """Seconds on the record's own clock (`_record`), as pytest-benchmark measures a round."""
         if setup is not None:
             setup()
-        t0, start = time.perf_counter(), benchmark._timer()  # noqa: SLF001
-        call()
-        return benchmark._timer() - start, time.perf_counter() - t0  # noqa: SLF001
+        start = benchmark._timer()  # noqa: SLF001
+        timed_call()
+        return benchmark._timer() - start  # noqa: SLF001
 
-    _, wall = once()                              # warm-up; raises on non-convergence
-    if wall > SLOW_SOLVE_SECONDS:
-        benchmark.pedantic(call, setup=setup, rounds=1, iterations=1)
+    once()                                        # warm-up; raises on non-convergence
+    slow = walls[-1] > SLOW_SOLVE_SECONDS
+    benchmark.pedantic(timed_call, setup=setup, rounds=1, iterations=1)
+    if slow and walls[-1] > SLOW_SOLVE_SECONDS:
         return
-    first, wall = once()                          # calibration, and the first round
-    rounds = min(MAX_ROUNDS, max(MIN_ROUNDS, math.ceil(TARGET_SECONDS / wall)))
-    benchmark.pedantic(call, setup=setup, rounds=rounds - 1, iterations=1)
-    benchmark.stats.stats.data.insert(0, first)   # pytest-benchmark (pinned) computes its statistics later, from `data`
+    data = benchmark.stats.stats.data             # pytest-benchmark (pinned) computes its statistics from it later
+    if slow:                                      # the warm-up compiled: this call may have too, and is not kept
+        data[:] = [once()]
+    rounds = min(MAX_ROUNDS, max(MIN_ROUNDS, math.ceil(TARGET_SECONDS / walls[-1])))
+    data.extend(once() for _ in range(rounds - 1))
 
 
 def create_benchmarks(tool: str, problem: str = "pf") -> None:
