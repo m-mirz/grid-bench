@@ -7,8 +7,7 @@ predate gridoxide's `Model` API, the memory of batch and N-1 on every core,
 and the two grids added on 2026-12-23, and the CIM ones are from another
 machine.
 
-- Update the tool pins. Most are from October 2026, and lightsim2grid,
-  pandapower, pypowsybl, PyPSA, rustpower and VeraGrid (a major version) have
+- Update the tool pins. Most are from October 2026, and pandapower, pypowsybl, PyPSA, rustpower and VeraGrid (a major version) have
   since had releases; the Julia packages are not checked yet. One tool at a
   time, with its smoke cases.
 - Try the new cases on every tool, by name: `pglib_case19402_goc` (power flow

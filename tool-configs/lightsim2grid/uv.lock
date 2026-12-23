@@ -65,7 +65,7 @@ build = [
 
 [package.metadata]
 requires-dist = [
-    { name = "lightsim2grid", specifier = "==1.1.0" },
+    { name = "lightsim2grid", specifier = "==1.3.2" },
     { name = "numpy", specifier = ">=2.2" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-benchmark", specifier = ">=5.1" },
@@ -93,18 +93,18 @@ wheels = [
 
 [[package]]
 name = "lightsim2grid"
-version = "1.1.0"
+version = "1.3.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/af/d5/4ce31c6bedc85adbd9a13fe0fd876f18727c3ce1485b20b979880a889762/lightsim2grid-1.1.0.tar.gz", hash = "sha256:c24dbb9fe15699a84bd993efb4f86ea35fd533b3f18c941298f585e40669e771", size = 3533680, upload-time = "2026-09-22T15:08:35.498Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/99/d1/462096db33ec3dd0f8511f236a845555e74fbdc4f1caaf90816be1f4b499/lightsim2grid-1.3.2.tar.gz", hash = "sha256:46c1317460689c4a254f768d644ccd3fa8b9270d882a6cc532c72717c258dea0", size = 4415698, upload-time = "2026-12-04T09:00:05.7Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e9/2a/a0b4da42445c0e12134a143daa6f09c5f711958450093a9cf8fa77f9f630/lightsim2grid-1.1.0-cp313-cp313-macosx_14_0_arm64.whl", hash = "sha256:beaba216a9d7f36d93390c9f12457154f7c1a95cc79eedfa25d3b4c2498ebe3b", size = 5720960, upload-time = "2026-09-22T15:08:07.392Z" },
-    { url = "https://files.pythonhosted.org/packages/68/8d/baf1a8c3b6e2342b25d84917beeb775190a2cdedf58c9e5f927bbfd6fcba/lightsim2grid-1.1.0-cp313-cp313-macosx_15_0_x86_64.whl", hash = "sha256:9060e5474ce9ca8f3cc9d345765d31350ec05c2325959294080cd287d3619bda", size = 5854863, upload-time = "2026-09-22T15:08:09.183Z" },
-    { url = "https://files.pythonhosted.org/packages/99/c9/a396581b8a4211363a2987058974aeec788b1509a53b876da1b0838ad904/lightsim2grid-1.1.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4ecc06442ee98bbdb7f44379b8ecbbaad7c31f6bf7cf42a7732959405ef1b481", size = 6497083, upload-time = "2026-09-22T15:08:11.197Z" },
-    { url = "https://files.pythonhosted.org/packages/6d/45/7d0e658c532859fc58d9591db6dd2498c3e29bf04e3d9a8df0c1dae6bd13/lightsim2grid-1.1.0-cp313-cp313-win_amd64.whl", hash = "sha256:1962f993030c3dbb2bee7c9d890be75ad50a5e4556a9c0fc9dde564630da789a", size = 5569027, upload-time = "2026-09-22T15:08:13.024Z" },
-    { url = "https://files.pythonhosted.org/packages/28/35/a4e2427dc69e15520d63e7e0e14fab008df8646c60e2ead0ff64ce13c97c/lightsim2grid-1.1.0-cp313-cp313-win_arm64.whl", hash = "sha256:f555cf4b0751c5e93670c154ffec774bca8ae9516195944aefe71a413b9ba3f0", size = 5864100, upload-time = "2026-09-22T15:08:14.711Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/34/29f8a8ec909c9c575fd80ef2b6d4f401f3dc1dca73104d52b92812c7551b/lightsim2grid-1.3.2-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:c0c7e3c3a319cac73401d2ab6af9cde1229e7d15c766e6b6f4ee82c2e3ad8dd8", size = 8316626, upload-time = "2026-12-04T08:59:35.757Z" },
+    { url = "https://files.pythonhosted.org/packages/bd/46/870c0ac9db9679e191010a137ef5df769dd97794f948d92e54e73f3b3473/lightsim2grid-1.3.2-cp313-cp313-macosx_11_0_x86_64.whl", hash = "sha256:c2b51976533ed04724f500d1f639736b0e37912e0173500533e9e9e145c8955a", size = 8852250, upload-time = "2026-12-04T08:59:38.209Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/03/e783fe2944ed3fc615dec9102aaa6df5e1ee4599cffdec7a682f6dfd67f0/lightsim2grid-1.3.2-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:ad8bd66b7ffaf63647cb25458a0fd1d249d0f4f68c65a34fafc4827bb00792df", size = 9572050, upload-time = "2026-12-04T08:59:40.081Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/76/62256b0f582142ac9f334aa5acbe217720a997b39cec71ede51d6cec77e0/lightsim2grid-1.3.2-cp313-cp313-win_amd64.whl", hash = "sha256:91ab50ab766dc50a5da9520d3c8f0ba975076f091930c415830c466f1ffe5817", size = 8006075, upload-time = "2026-12-04T08:59:42.712Z" },
+    { url = "https://files.pythonhosted.org/packages/07/bb/18733ab3189218710cb1dd2531eba9337b744d49bd4474c38dcc61ee407e/lightsim2grid-1.3.2-cp313-cp313-win_arm64.whl", hash = "sha256:8b1bb7992e1ab9995d91a343b13fd9c7ea50804fd7cd62a0586161ac846dfcf0", size = 8273733, upload-time = "2026-12-04T08:59:44.766Z" },
 ]
 
 [[package]]
