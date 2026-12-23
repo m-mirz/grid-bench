@@ -26,8 +26,3 @@ machine.
   median of five for nine in ten, but up to 9 % off.
 - A CPU-optimized machine for the CPU tools, all of them (the report stops on
   a mix), with a baseline's ratio between the two machines as a note.
-
-## Checks
-
-- gridoxide has no entry in `benchmarks/smoke_expectations.json`, so
-  `tools/check_smoke.py gridoxide` fails and no change in an outcome is seen.
