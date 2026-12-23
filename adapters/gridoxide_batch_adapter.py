@@ -5,9 +5,9 @@ Input: the base case's `.m` through `Model.load`, as in the power-flow
 adapter (`adapters/gridoxide_adapter.py`), with its tolerance and iteration
 limit.
 
-Scenarios: a dict per scenario of what it changes, by the model's ids:
-`"loads"`, each load's (`Pd`, `Qd`) in MW and MVAr, and `"generators"`, each
-generator's `Pg` in MW. gridoxide replaces those values and keeps the rest of
+Scenarios: one dict of arrays, a row per scenario and a column per id:
+`"loads"`, the ids with their `Pd` and `Qd` in MW and MVAr, and
+`"generators"`, the ids with their `Pg` in MW. gridoxide replaces those values and keeps the rest of
 the case, `Qg` included, as the sweep does. Joined by bus number
 (`load <number>`) and gen row (`gen <row>`), each asserted to be in the model,
 the generators at the sweep's bus.
@@ -24,11 +24,12 @@ Settings:
   factorization across its scenarios, and the model keeps the workers between
   calls. Results do not depend on the thread count, which the oracle checks
   per thread count.
-- The scenarios are Python dicts, the only form this commit's `power_flows`
-  takes: `set_inputs` builds them from the sweep's arrays, a name and a tuple
-  per load and scenario, and `power_flows` reads them. Both run on one thread
-  and take longer than the solve on 30 (mvlv10616#sweep-1k: 2.1 s to build,
-  0.2 s to read, 0.8 s to solve), so they limit the thread scaling of a sweep.
+- The scenarios as arrays, gridoxide's form for a sweep that changes the same
+  loads and generators in every scenario; its other form, a dict per scenario,
+  is for scenarios that differ in what they change (N-1). `power_flows` copies
+  the arrays and turns them into bus injections inside the call, so
+  `set_inputs` only hands them over and `input_ms` is close to zero: the
+  input's cost is in the solve.
 - A batch with a scenario that did not converge fails, with the count.
 - The voltages come back as two float64 buffers, which numpy views without a
   copy.
@@ -53,11 +54,10 @@ def element_ids(sweep: dict, model) -> tuple[list[str], list[str]]:
     return loads, gens
 
 
-def changes(ids: tuple[list[str], list[str]], sweep: dict) -> list[dict]:
-    """Every scenario as gridoxide takes it; see the module docstring."""
+def changes(ids: tuple[list[str], list[str]], sweep: dict) -> dict:
+    """The sweep as gridoxide takes it; see the module docstring."""
     loads, gens = ids
-    return [{"loads": dict(zip(loads, zip(pd, qd))), "generators": dict(zip(gens, pg))}
-            for pd, qd, pg in zip(sweep["pd"].tolist(), sweep["qd"].tolist(), sweep["pg"].tolist())]
+    return {"loads": (loads, sweep["pd"], sweep["qd"]), "generators": (gens, sweep["pg"])}
 
 
 def check(found, what: str) -> None:
@@ -95,7 +95,6 @@ class GridoxideBatch(BatchAdapter):
         return held
 
     def set_inputs(self, model, sweep):
-        model["scenarios"] = None   # before the new ones: 10 000 scenarios are gigabytes of dicts
         model["scenarios"] = changes(model["ids"], sweep)
 
     def solve(self, model, threads=1):

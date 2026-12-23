@@ -14,7 +14,7 @@ Input: `Model.load` on `cases.prep`'s `.m` (`m_path`), gridoxide's own
 MATPOWER reader, with `tol=TOLERANCE_PU` and `max_iter=MAX_ITERATIONS`.
 Scenarios and joins: the CPU batch adapter's (`changes` in
 adapters/gridoxide_batch_adapter.py), each load's `Pd` and `Qd` and each
-generator's `Pg` by id. Built and written into the session in `set_inputs`
+generator's `Pg` by id, as arrays. Written into the session in `set_inputs`
 (`set_scenarios`).
 
 Settings:
