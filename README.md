@@ -160,7 +160,7 @@ AC optimal power flow for MATPOWER (MIPS), pandapower (PIPS), VeraGrid
 ExaModelsPower.jl (MadNLP with MUMPS, on its CPU backend; on a GPU, with
 MadNLPGPU and cuDSS), on
 PGLib-OPF v23.07: typical conditions
-from 14 to 2,869 buses (case9241 in the `large` group, runnable by name), and the congested (`__api`) and small
+from 14 to 2,869 buses (9,241, 19,402 and 78,484 in the `large` group), and the congested (`__api`) and small
 angle-difference (`__sad`) variants of case14, case118 and case300. Every
 tool solves MATPOWER's AC-OPF (polynomial cost; voltage, generator, branch
 MVA and angle-difference limits) from a flat start. The oracle
@@ -300,8 +300,13 @@ Chosen for what they exercise, not just their size (`cases/registry.py`):
 | group | cases | purpose |
 |---|---|---|
 | smoke | case14, case33bw, CGMES PowerFlow | pipeline check; timing is call overhead |
-| scaling | case118, case300, PEGASE 1354 / 2869 / 9241, generated MV/LV grids mvlv1004 / 10616 / 29840, CGMES SmallGrid / Svedala / RealGrid | the timing headline |
+| scaling | case118, case300, PEGASE 1354 / 2869 / 9241, GO Competition 19402 (power flow and DC), generated MV/LV grids mvlv1004 / 10616 / 29840, CGMES Svedala / RealGrid | the timing headline |
 | feature | case300, case3120sp, feeders case4_dist / case18 / case33bw, CGMES MicroGrid-BE / MiniGrid | the accuracy headline: line charging, negative reactances, PV buses without generators, offline equipment; radial feeders with high R/X and heavy loading |
+
+Each step of a timing series is at least twice the size of the one before.
+A second case of about the same size stays only where it shows a modelling
+difference of its own, and only for that problem: case3120sp, the size of
+case2869pegase, is run for AC power flow alone.
 
 case1888rte, case2848rte and case6495rte are in no group: no tool tested
 solves them from a flat start (they diverge, or reach a low-voltage root

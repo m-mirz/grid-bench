@@ -85,3 +85,14 @@ def test_with_gencost_only_adds_a_zero_cost(case, tmp_path):
         assert text == path.read_text()
     else:
         assert out["gencost"].shape == (len(raw["gen"]), 7) and not out["gencost"][:, 4:].any()
+
+
+def test_each_step_of_a_series_is_at_least_twice_the_last():
+    """The registry's rule on sizes: per family, over the cases a chart plots
+    (`scaling` and `large`; one of each size: variants of a case share it)."""
+    from tools.benchmark_data import case_size
+    for family in {c["family"] for c in CASES.values()}:
+        sizes = sorted({case_size(k) for k, c in CASES.items()
+                        if c["family"] == family and set(c["groups"]) & {"scaling", "large"}})
+        close = [(a, b) for a, b in zip(sizes, sizes[1:]) if b < 2 * a]
+        assert not close, f"{family}: {close}"
