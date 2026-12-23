@@ -152,7 +152,8 @@ tool-configs/lightsim2grid/Dockerfile   compiles lightsim2grid from its pinned s
              and flags, in place of the PyPI wheel, so the two C++/KLU solvers share a build
 tool-configs/<tool>/pom.xml, jars.sha256   a Java library (opencgmes, powsybl): exact versions, and the
              SHA-256 of every jar they resolve to; built by docker/java-tool.dockerfile
-docker/      base.dockerfile, tool.dockerfile, java-tool.dockerfile, docker-compose.yml, build.sh, run_*.sh
+docker/      base.dockerfile, tool.dockerfile, java-tool.dockerfile, docker-compose.yml, build.sh, run_*.sh,
+             common.sh (what the run scripts share: problems, groups and result directory of a tool)
 tests/       the oracle's own tests (test_wls.py: state estimation, test_opf.py: AC-OPF, test_batch.py and
              test_contingency.py: sweeps and outages, test_dc.py: DC), and the converter's
              (exactness + planted errors)
@@ -170,9 +171,10 @@ docs/index.html  generated site
 docker/build.sh [tool ...]                     # images (base, harness, tools)
 docker/lock.sh                                 # re-resolve every uv.lock and Julia Manifest.toml (review, then commit)
 docker/run_benchmark.sh [tool ...] [-- --groups smoke]   # prep, oracle tests, tools, reports
-docker/run_single.sh pandapower --cases case14,case300   # one tool, quick iteration
-GRID_BENCH_RESULTS=gpu docker/run_single.sh exapf_gpu    # into results-docker/gpu/ (published with the rest); a baseline likewise
-GRID_BENCH_RESULTS=gpu docker/run_single.sh gpusim2grid --groups smoke,scaling,feature,large   # with the large batches
+docker/run_benchmark.sh                        # what is published of every tool: a GPU tool into results-docker/gpu/,
+                                               # with `large` where tool-configs/<tool>/large-problems says so
+docker/run_single.sh pandapower --cases case14,case300 --problems pf,se   # one tool, quick iteration
+GRID_BENCH_RESULTS=gpu docker/run_single.sh lightsim2grid --problems pf,batch,n1   # a CPU baseline, into results-docker/gpu/
 docker compose -f docker/docker-compose.yml run --rm reports   # regenerate reports only
 
 ./setup.sh                                     # native: oracle and case prep only (tools run in images)
@@ -206,7 +208,9 @@ internal compose network; the run scripts stop the sidecar afterwards.
 5. A service in `docker/docker-compose.yml`, copy another. A tool that
    needs more than Python packages brings `tool-configs/<tool>/Dockerfile`
    (built by `docker/build.sh` in place of `docker/tool.dockerfile`; see
-   sienna's, which adds Julia).
+   sienna's, which adds Julia). One that needs a GPU has an empty
+   `needs-gpu` file there; one to be compared on the large batches or OPF
+   cases a `large-problems` file, a problem per line.
 6. `docker/build.sh <tool> && docker/run_single.sh <tool> --groups smoke`.
    Then check the oracle: on case14 a correct tool shows residuals around
    1e-9 MVA. If it does not, find out why before anything else.
@@ -359,11 +363,13 @@ change to `tools/`, and commit what it writes. Conventions:
   records a device, `dependencies.gpu`); a CPU baseline there compares the
   two machines and is not published. `machines` stops the report if one
   problem's CPU tools, or its GPU tools, ran on different CPUs or devices, so
-  a move to other hardware reruns all of them. Run GPU tools with
-  `GRID_BENCH_RESULTS=gpu` and `--groups smoke,scaling,feature,large`; a run
-  writes each tool's JSON whole, so `--groups large` alone would drop the
-  other cases from it. CPU tools chosen to compare with them run the same
-  groups at the top level. A large case a tool was not asked to run shows
+  a move to other hardware reruns all of them. The run scripts put a GPU
+  tool's (`needs-gpu`) results in `gpu/`, all of them: the same problem at
+  the top level too would stop the report. They add the `large` cases for
+  the problems named in `tool-configs/<tool>/large-problems`: the GPU tools',
+  and those of the CPU tools chosen to compare with them. A run writes each
+  tool's JSON whole, so `--groups large` alone would drop the other cases
+  from it. A large case a tool was not asked to run shows
   `·` (`skipped`), never a failure. The default thread view is the fastest
   count, which is the comparison; GPU tools have no thread count and are
   left out of the 1-thread view.

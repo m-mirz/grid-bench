@@ -365,6 +365,7 @@ git clone --recurse-submodules https://github.com/m-mirz/grid-bench && cd grid-b
 docker/build.sh                                  # base, harness and tool images
 docker/run_benchmark.sh                          # everything: prep, oracle tests, tools, reports
 docker/run_single.sh pypowsybl --cases case300   # one tool, some cases
+docker/run_single.sh pgm --problems pf,batch     # one tool, some problems
 ```
 
 Without containers, `./setup.sh` (needs [uv](https://docs.astral.sh/uv/)) sets up
@@ -375,14 +376,14 @@ the oracle and case preparation for development; the tools run only in their ima
 to run, not to build; a default sweep leaves them out where `nvidia-smi` fails.
 `GRID_BENCH_GPU=<n>` picks the device (default 0). Their results go to
 `results-docker/gpu/`, and the site shows them with the CPU tools, each solver
-on the hardware it would be run on, with both machines named:
-`GRID_BENCH_RESULTS=gpu docker/run_single.sh exapf_gpu --groups smoke,scaling,feature,large`,
-likewise `gpusim2grid`. A CPU baseline run there (`lightsim2grid`) shows what
-the machines change and is not published. The `large` group
+on the hardware it would be run on, with both machines named. A CPU baseline
+run there (`GRID_BENCH_RESULTS=gpu docker/run_single.sh lightsim2grid`) shows
+what the machines change and is not published. The `large` group
 adds batches sized for a GPU (1 000 and 10 000 operating points, every outage of the
-N-1 cases), which a default run neither prepares nor runs: 100 scenarios
-or 200 outages leave a GPU mostly idle. Pass the default groups with it, since
-each run rewrites the tool's JSON.
+N-1 cases) and larger OPF cases: 100 scenarios or 200 outages leave a GPU
+mostly idle. Only the tools that name them in
+`tool-configs/<tool>/large-problems` run them. With `--groups large`, pass the
+default groups too, since each run rewrites the tool's JSON.
 
 Published numbers in `results-docker/` come from otherwise idle machines, one
 for the CPU tools and one for the GPU tools (the report stops if either set
