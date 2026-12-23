@@ -91,6 +91,7 @@ def test_a_batch_round_gives_the_tool_its_sweep_first(benchmark, monkeypatch):
 def test_thread_counts_share_a_model_but_not_after_a_failure(monkeypatch):
     stub = Stub()
     monkeypatch.setattr(template, "get", lambda tool, problem: stub)
+    monkeypatch.setattr(template, "scenarios", lambda case: {})   # CI runs the tests before any case is prepared
     monkeypatch.setattr(template, "evaluate_batch", lambda *a: {})
     monkeypatch.setattr(template, "_time_warm", lambda benchmark, call: call())
     tests = {"create_benchmarks": template.create_benchmarks}
