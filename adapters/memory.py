@@ -32,7 +32,10 @@ starts with its parent's peak (the pytest process, which grows as larger
 cases are loaded), which inflated baselines from 0.2 to 1.9 GB.
 
 A tool running in a process of its own (`SolverAdapter.tool_pid`, MATPOWER
-in Octave) is measured in that process instead, the same way.
+in Octave) is measured in that process instead, the same way. One that also
+computes in worker processes (`worker_pids`, Sparlectra's batch) has theirs
+added, baseline and peaks: the sum of the peaks, which need not coincide, so
+an upper bound.
 """
 import multiprocessing
 from importlib import import_module
@@ -44,6 +47,10 @@ def _status_mb(field: str, pid: int | str = "self") -> float:
         if line.startswith(field + ":"):
             return int(line.split()[1]) / 1024   # kB
     raise RuntimeError(f"{field} not in /proc/self/status")
+
+
+def _sum_mb(field: str, pids: list) -> float:
+    return sum(_status_mb(field, p) for p in pids)
 
 
 def _child(tool: str, case: str, operation: str) -> dict:
@@ -64,15 +71,16 @@ def _child(tool: str, case: str, operation: str) -> dict:
             # to unpickle (juliacall's JuliaError starts Julia in the pool's
             # result thread, which hangs: exapf_gpu without a usable GPU).
             raise RuntimeError(f"{type(e).__name__}: {e}") from None
-    pid = adapter.tool_pid() or "self"
-    Path(f"/proc/{pid}/clear_refs").write_text("5")   # reset VmHWM to current RSS
-    out = {"rss_baseline_mb": _status_mb("VmRSS", pid)}
+    pid = [adapter.tool_pid() or "self", *adapter.worker_pids()]
+    for p in pid:
+        Path(f"/proc/{p}/clear_refs").write_text("5")   # reset VmHWM to current RSS
+    out = {"rss_baseline_mb": _sum_mb("VmRSS", pid)}
     if operation == "validate":
         adapter.validate(case)
-        return out | {"rss_validate_mb": _status_mb("VmHWM", pid)}
+        return out | {"rss_validate_mb": _sum_mb("VmHWM", pid)}
     try:
         model = adapter.load(case)
-        out["rss_import_mb"] = _status_mb("VmHWM", pid)
+        out["rss_import_mb"] = _sum_mb("VmHWM", pid)
         if isinstance(adapter, SolvingAdapter):
             if isinstance(adapter, BatchAdapter):
                 threads = max(adapter.thread_counts())
@@ -80,11 +88,11 @@ def _child(tool: str, case: str, operation: str) -> dict:
                 out["rss_solve_threads"] = threads
             else:
                 adapter.solve(model)
-            out["rss_solve_mb"] = _status_mb("VmHWM", pid)
+            out["rss_solve_mb"] = _sum_mb("VmHWM", pid)
         else:
             with tempfile.TemporaryDirectory() as out_dir:
                 adapter.export(model, Path(out_dir))
-                out["rss_export_mb"] = _status_mb("VmHWM", pid)
+                out["rss_export_mb"] = _sum_mb("VmHWM", pid)
     except Exception:  # noqa: BLE001 - the import, solve and export tests record why; here only memory matters
         pass
     return out

@@ -7,12 +7,14 @@ GridBenchSparlectra = "eae2b233-c753-4a71-815f-ed6b2e2b1b4d"
 KLU = "ef3ab10e-7fda-4108-b977-705223b18434"
 PythonCall = "6099a3de-0909-46bc-b1f4-468b9a2dfc0d"
 Sparlectra = "31ce9bba-fd9d-44a1-b005-f5f509afda38"
+SparlectraAdapters = "b6fe3830-ca0f-4842-8acd-5020f4557b26"
 
 [sources]
 GridBenchSparlectra = {path = "GridBenchSparlectra"}   # the adapter's Julia half, compiled into the image
 
 [compat]
 julia = "=1.12.7"
-KLU = "=0.6.0"            # loaded for Sparlectra's KLU extension: the LU of a power-mode solve
-PythonCall = "=0.9.35"    # exactly the version juliacall 0.9.35 requires
-Sparlectra = "=1.0.0"
+KLU = "=0.6.1"            # loaded for Sparlectra's KLU extension: the LU of a power-mode solve
+PythonCall = "=0.9.37"    # exactly the version juliacall 0.9.37 requires
+Sparlectra = "=2.0.2"
+SparlectraAdapters = "=2.0.0"   # the MATPOWER and CGMES importers, a package of their own since 2.0.0

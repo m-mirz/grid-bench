@@ -8,7 +8,8 @@ A benchmark of power system analysis software. v1 covers AC power flow for
 pandapower, p3s (pandapower's parallel solver, C++/KLU), lightsim2grid, PyPSA,
 power-grid-model, pypowsybl, VeraGrid, Sienna (PowerFlows.jl), ExaPF.jl (on
 its CPU backend, and on its CUDA backend as `exapf_gpu`, which needs an
-NVIDIA GPU), Sparlectra.jl and JuliaGrid.jl (all Julia, through juliacall), MATPOWER (GNU Octave),
+NVIDIA GPU), Sparlectra.jl (CPU, and its CUDA extension as `sparlectra_gpu`, which needs an
+NVIDIA GPU) and JuliaGrid.jl (all Julia, through juliacall), MATPOWER (GNU Octave),
 gpusim2grid (lightsim2grid's GPU companion, CUDA and cuDSS, which needs an
 NVIDIA GPU), rustpower (Rust, KLU, reading pandapower nets), and power-grid-model on CGMES through cgmes2pgm, and
 weighted least-squares state estimation for pandapower, power-grid-model,
@@ -18,10 +19,10 @@ and ExaModelsPower.jl (MadNLP, CPU backend; its own image, OPF only; on its
 CUDA backend as `examodelspower_gpu`, which needs an NVIDIA GPU) on
 PGLib-OPF cases, and batch power flow (a sweep of operating points per case)
 for every tool that reads `.m`: through the tool's own batch API at 1..n
-threads (power-grid-model, p3s, lightsim2grid) or on one thread (PyPSA,
+threads (power-grid-model, p3s, lightsim2grid, Sparlectra.jl) or on one thread (PyPSA,
 VeraGrid, Sienna, ExaPF.jl), or on one GPU (ExaPF.jl's CUDA backend,
-gpusim2grid), or a loop of single solves (pandapower, pypowsybl,
-Sparlectra.jl, JuliaGrid.jl, MATPOWER), and N-1 contingency analysis for the same tools
+Sparlectra.jl's, gpusim2grid), or a loop of single solves (pandapower, pypowsybl,
+JuliaGrid.jl, MATPOWER), and N-1 contingency analysis for the same tools
 but PyPSA (200 branch outages per transmission case, through a native
 contingency API where there is one; PyPSA has none, and a loop of its solves
 is too slow), and DC power flow and DC N-1 on MATPOWER's DC model
@@ -149,6 +150,8 @@ tool-configs/examodelspower_gpu/Dockerfile, julia/   ExaModelsPower.jl on CUDA: 
              GridBenchExaModelsPower plus MadNLPGPU, CUDA.jl and CUDSS.jl (MadNLP 0.9 holds them at
              CUDA.jl 5, CUDSS 0.6), the runtime fixed by LocalPreferences.toml; needs-gpu, like exapf_gpu
 tool-configs/sparlectra/Dockerfile, julia/   the same for Sparlectra.jl (GridBenchSparlectra, se.jl: estimation)
+tool-configs/sparlectra_gpu/Dockerfile, julia/   Sparlectra.jl's CUDA extension: sparlectra's GridBenchSparlectra
+             plus CUDA.jl and CUDSS.jl, like exapf_gpu; power flow and batch; needs-gpu
 tool-configs/p3s/Dockerfile           compiles p3s's C++/KLU extension (not on PyPI) from pinned sources,
              with OpenMP for its batch solver (libgomp from the same pinned gcc image)
 tool-configs/lightsim2grid/Dockerfile   compiles lightsim2grid from its pinned sdist with p3s's compiler
@@ -403,8 +406,7 @@ registry at a commit at least 7 days old (`REGISTRY_COMMIT` in `setup.jl`;
 move it forward deliberately, like `exclude-newer`; the one exception is
 sparlectra, pinned to its newest release on purpose, see its `setup.jl`;
 p3s likewise, through `exclude-newer-package` in its `pyproject.toml`,
-and gpusim2grid, which has no release, at the newest commit of its main
-branch, see its Dockerfile; ToOp, which has none either, at a commit of its
+and gpusim2grid, at the commit of its newest release, see its Dockerfile; ToOp, which has none either, at a commit of its
 main branch at least 7 days old, its tarball by SHA-256),
 the Fuseki jar by SHA-256 (`docker/fuseki/Dockerfile`), GNU Octave by the
 official image's digest and the MATPOWER release zip by SHA-256

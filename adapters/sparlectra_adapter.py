@@ -3,9 +3,10 @@
 Julia inside the benchmark process: a call costs microseconds, so the timing
 is Julia's.
 
-Version: 1.0.0, the newest release when it was last updated (2026-10-30), chosen
+Version: 2.0.2, the newest release when it was last updated (2026-12-23), chosen
 deliberately over the 7-day rule every other pin follows (the package
 releases almost daily); tool-configs/sparlectra/julia/setup.jl says so too.
+Since 2.0.0 the importers are a package of their own, SparlectraAdapters.
 
 Inputs:
 - matpower, distribution: `createNetFromMatPowerFile` on the original `.m`
@@ -39,31 +40,35 @@ Import settings (CGMES):
   EquivalentInjection stays an injection, not a voltage source, and no DY
   profile is read (none is given).
 
-Solve settings (`runpf_rectangular!`):
-- `damp=1.0`: a full Newton step. The keyword form defaults to 0.2, a damped
-  iteration that needs several times the steps.
+Solve settings (`runpf!` with a `PowerFlowConfig`, `GridBenchSparlectra.settings`):
+- `rescue=false`, `dc.fallback=false`: a diverged solve is not retried with
+  other strategies (`rescue` is on by default) nor replaced by a DC solution.
 - `autodamp`, `merit_enabled`, `trust_region_enabled` off: no step control,
   plain Newton-Raphson, as the other tools do.
 - Flat start on every solve, as MATPOWER's runpf defines it: PQ buses at
   1 p.u., PV and slack buses at their generators' setpoints, every angle 0.
-  `opt_flatstart=true` alone is not that: it takes PV magnitudes and the
-  slack angle from the node, i.e. from the case's bus VM/VA columns on
-  import and from the previous solution afterwards, so the adapter writes the
-  start into the nodes before every solve.
+  The adapter writes it into the nodes before every solve, and the solver
+  starts from the nodes (`flatstart=false`). Sparlectra's own flat start is
+  another one: since 1.3.0 it puts PQ buses at the mean setpoint of their
+  island, and it takes PV magnitudes and the slack angle from the node, i.e.
+  from the case's bus VM/VA columns. One part of it is kept: the star
+  points of three-winding transformers (CGMES; no bus of the case) start at
+  the ratio of their stiffest winding (`_aux_bus_flat_start!`), as they did
+  in 1.0.0.
 - The imported bus types are restored before every solve too: a solve
   writes its internal bus types back to the `Net`, and it carries isolated
   buses internally as PQ, so it turns every Isolated bus into PQ. The next
   solve on the same `Net` then includes buses without a branch and diverges
   (cgmes_smallgrid: 5 steps on the first solve, divergence on every later
   one). Restoring undoes the side effect; the problem is unchanged.
-- `start_projection`, `start_current_iteration_enabled`,
-  `apslf_start_enabled`, `start_rotate_behind_pst` off: none of Sparlectra's
+- `start_projection`, `start_current_iteration`, `apslf_start`,
+  `rotate_behind_pst` off: none of Sparlectra's
   start-value improvers (the last starts buses behind a phase shifter at
   the shifted angle, which is not the flat start).
-- `qlimits_enabled=false`, `enable_pq_gen_controllers=false` (import): no
+- `ignore_q_limits=true`, `enable_pq_gen_controllers=false` (import): no
   reactive limits and no P(U)/Q(U) controllers on PQ generators (with them,
   each generator is clamped to its limits).
-- `distributed_slack_enabled=false`: single slack.
+- `distributed_slack` off: single slack.
 - `wrong_branch_detection=:off`: a plausibility check on the solved
   voltages, which could reject a converged solution the oracle should judge.
 - `tol=TOLERANCE_PU`: Sparlectra stops when the infinity norm of the
@@ -82,12 +87,11 @@ Solve settings (`runpf_rectangular!`):
   fingerprint of every branch and shunt (with its status) is unchanged, and
   the LU is re-analysed when the Jacobian pattern changes, so an N-1 outage
   rebuilds both. The first solve builds them: warm-up, as for every tool.
-- KLU as the sparse LU of power mode, through Sparlectra's KLU extension
-  (`using KLU` in GridBenchSparlectra; asserted at load). Sparlectra makes
-  UMFPACK the default because it is faster on very large Jacobians with heavy
-  fill-in; on Jacobians of 5.7k to 60k unknowns the extension measures
-  KLU's numeric refactorization 6 to 20 times faster. KLU is also the LU of
-  p3s, lightsim2grid and PowerFlows.jl.
+- The sparse LU of power mode is Sparlectra's choice per network
+  (`power_mode_lu=:auto`, the default): KLU up to 5e7 estimated flops of a
+  factorization, UMFPACK above, where it is faster. KLU comes through
+  Sparlectra's KLU extension (`using KLU` in GridBenchSparlectra; asserted at
+  load); without it every case would run on UMFPACK.
 - Julia runs single-threaded (`PYTHON_JULIACALL_THREADS=1`); `verbose=0`,
   info and warning logs off.
 
@@ -121,6 +125,8 @@ Robustness (not a loss: the model is exact):
   diverge with the polar update and diverged with the rectangular one in
   0.17.3.
 """
+from functools import cached_property
+from importlib import import_module
 from importlib.metadata import version
 
 from adapters.cgmes_ids import by_node
@@ -128,9 +134,8 @@ from adapters.solver_adapter import MAX_ITERATIONS, TOLERANCE_PU, DidNotConverge
 from cases.registry import CACHE, CASES, is_cgmes
 
 
-def _gb():
-    from adapters.sparlectra_julia import GB   # starts Julia on first use
-    return GB
+def _gb(julia: str = "adapters.sparlectra_julia"):
+    return import_module(julia).GB   # starts Julia on first use
 
 
 class SparlectraAdapter(SolverAdapter):
@@ -138,11 +143,13 @@ class SparlectraAdapter(SolverAdapter):
     display_name = "Sparlectra.jl"
     color = "#e87ba4"   # tools/palette.py: Julia magenta, base
     package = "juliacall"
-    modules = ("adapters.sparlectra_julia",)
+    julia = "adapters.sparlectra_julia"
+    modules = (julia,)
+    gpu = False   # the backend of the Newton steps' linear systems (sparlectra_gpu: True)
     language = "julia"
     families = ("matpower", "distribution", "cgmes", "converted-cimoxide", "converted-pypowsybl")
-    settings = {"solver": "runpf_rectangular!", "formulation": "rectangular", "init": "flat", "damping": 1.0,
-                "newton_update": "polar", "linear_solver": "klu", "power_mode": True,
+    settings = {"solver": "runpf!", "formulation": "rectangular", "init": "flat", "damping": 1.0,
+                "newton_update": "polar", "linear_solver": "klu or umfpack (power_mode_lu=auto)", "power_mode": True,
                 "start_improvers": False, "reactive_limits": False, "distributed_slack": False,
                 "remote_voltage_control": False, "outer_loop_controls": "off", "tolerance_pu": TOLERANCE_PU,
                 "max_iteration": MAX_ITERATIONS}
@@ -151,23 +158,26 @@ class SparlectraAdapter(SolverAdapter):
         return self.dependencies()["Sparlectra"]
 
     def dependencies(self):
-        from adapters.sparlectra_julia import JULIA_VERSION
-        return {k: str(v) for k, v in _gb().versions().items()} | {"julia": JULIA_VERSION,
-                                                                    "juliacall": version("juliacall")}
+        return import_module(self.julia).versions() | {"juliacall": version("juliacall")}
+
+    @cached_property
+    def config(self):
+        return _gb(self.julia).settings(TOLERANCE_PU, MAX_ITERATIONS, gpu=self.gpu)
 
     def load(self, case):
         if is_cgmes(case):
-            return _gb().load_cgmes(str(CACHE / f"{case}.zip"))
-        return _gb().load_matpower(str(CASES[case]["file"]))
+            return _gb(self.julia).load_cgmes(str(CACHE / f"{case}.zip"))
+        return _gb(self.julia).load_matpower(str(CASES[case]["file"]))
 
     def solve(self, model):
-        steps = _gb().solve_b(model, TOLERANCE_PU, MAX_ITERATIONS)   # juliacall spells solve! as solve_b
+        steps = _gb(self.julia).solve_b(model, self.config)   # juliacall spells solve! as solve_b
         if steps < 0:
             raise DidNotConverge(f"NR did not converge in {MAX_ITERATIONS} iterations")
         self._iterations = int(steps)
 
     def solution(self, model, case):
-        ids, vm, va = _gb().solution(model)
+        assert self.gpu == (str(_gb(self.julia).compute_backend(model)) == "gpu")   # no silent fallback
+        ids, vm, va = _gb(self.julia).solution(model)
         ids = [str(i) for i in ids]
         vm, va = dict(zip(ids, map(float, vm))), dict(zip(ids, map(float, va)))
         if is_cgmes(case):

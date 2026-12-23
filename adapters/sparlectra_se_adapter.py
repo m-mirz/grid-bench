@@ -30,6 +30,9 @@ file can change them):
   states (1.0.0 releases only declared tap changers, which a `.m` has
   none of, but off keeps it that way).
 - `topology_precheck = false`: advisory only, it would log per run.
+- `observability.weak_check_after_estimation = false` (on by default since
+  1.1.0): no check after the estimate of how well it is pinned down, which
+  changes no voltage; the other estimators do none in the timed call.
 - `zero_injection = :off` (`:on` by default): no zero-injection rows at
   passive buses. In 1.0.0 they are only added when a measurement table or
   CSV is read, not to measurements passed in, but off keeps it that way.
@@ -59,6 +62,7 @@ class SparlectraEstimator(EstimatorAdapter):
     modules = SparlectraAdapter.modules
     settings = {"method": "wls", "init": "flat", "bad_data": False, "robust": False, "parameter_estimation": False,
                 "tol": SE_TOLERANCE, "jac": "finite differences, jac_eps=1e-6", "max_iter": MAX_ITERATIONS}
+    julia = SparlectraAdapter.julia
     version = SparlectraAdapter.version
     dependencies = SparlectraAdapter.dependencies
 

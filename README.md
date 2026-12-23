@@ -18,7 +18,8 @@ v1 covers AC power flow in sixteen tool setups:
 [ExaPF.jl](https://github.com/exanauts/ExaPF.jl) (GPU-oriented: on its CPU backend, and on
 an NVIDIA GPU as `exapf_gpu`),
 [gpusim2grid](https://github.com/Grid2op/gpusim2grid) (lightsim2grid's GPU companion, CUDA and cuDSS),
-[Sparlectra.jl](https://github.com/Welthulk/Sparlectra.jl),
+[Sparlectra.jl](https://github.com/Welthulk/Sparlectra.jl) (on the CPU, and on an NVIDIA GPU as
+`sparlectra_gpu`),
 [JuliaGrid.jl](https://github.com/mcosovic/JuliaGrid.jl),
 [rustpower](https://github.com/chengts95/rustpower) (Rust, KLU),
 [MATPOWER](https://matpower.org) on GNU Octave, and power-grid-model on CGMES
@@ -192,14 +193,16 @@ scenario's result, so scenarios stay independent. Tools run:
 
 - through its own batch API, at 1, 2, 4, … threads up to every core the
   run has: power-grid-model (`calculate_power_flow` with update data), p3s
-  (`solve_batch`, OpenMP), lightsim2grid (`InjectionSweepCPP`);
+  (`solve_batch`, OpenMP), lightsim2grid (`InjectionSweepCPP`), Sparlectra.jl
+  (`runInjectionBatch`, worker processes from 1000 buses, also on a GPU as
+  `sparlectra_gpu`);
 - through its own batch API on one thread: PyPSA (snapshots), VeraGrid
   (time-series driver), Sienna (PowerFlows' time steps), ExaPF.jl
   (`BlockPolarForm`, one block-diagonal Newton system, CPU backend, and on
   a GPU as `exapf_gpu`, where the blocks run in parallel), and on a GPU
   gpusim2grid (`InjectionSweepGPU`, a fixed 4 Newton steps per scenario);
 - as a loop of its single solve, where it has no batch power flow:
-  pandapower, pypowsybl, Sparlectra.jl, JuliaGrid.jl, MATPOWER.
+  pandapower, pypowsybl, JuliaGrid.jl, MATPOWER.
 
 power-grid-model takes no start voltages, so its scenarios start flat.
 The oracle (`oracle/batch.py`) grades every scenario of every thread count
@@ -349,7 +352,8 @@ output is graded but not solved by default.
 | ExaPF.jl | `PowerFlowProblem` (.m) via juliacall, CPU backend | — | polar NR, AD Jacobian (KLU) |
 | ExaPF.jl (GPU) | the same, CUDA backend | — | polar NR, AD Jacobian (cuDSS) |
 | gpusim2grid | lightsim2grid's `init_from_matpower` (.mat) | — | NR on CUDA (cuDSS); batch and N-1 a fixed 4 steps |
-| Sparlectra.jl | `createNetFromMatPowerFile` (.m) via juliacall | `importCGMES` (zip) | rectangular NR (UMFPACK) |
+| Sparlectra.jl | `createNetFromMatPowerFile` (.m) via juliacall | `importCGMES` (zip) | rectangular NR (KLU or UMFPACK) |
+| Sparlectra.jl (GPU) | the same | the same | rectangular NR, only the linear systems on the GPU (cuDSS); the batch wholly |
 | JuliaGrid.jl | `powerSystem` (.m, comments dropped) via juliacall | — | polar NR (KLU) |
 | rustpower | `from_mpc` (.mat) via `PowerGrid.from_pandapower`, buses renumbered 0..n-1 | — | NR (KLU), its own Ybus; drops pandapower's `impedance` branches |
 | MATPOWER | `loadcase` (.m), in GNU Octave | — | `runpf`, NR (UMFPACK) |
@@ -376,7 +380,7 @@ docker/run_single.sh pgm --problems pf,batch     # one tool, some problems
 Without containers, `./setup.sh` (needs [uv](https://docs.astral.sh/uv/)) sets up
 the oracle and case preparation for development; the tools run only in their images.
 
-`exapf_gpu` (ExaPF.jl on CUDA) and `gpusim2grid` need an NVIDIA GPU and the
+`exapf_gpu` (ExaPF.jl on CUDA), `sparlectra_gpu` and `gpusim2grid` need an NVIDIA GPU and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/)
 to run, not to build; a default sweep leaves them out where `nvidia-smi` fails.
 `GRID_BENCH_GPU=<n>` picks the device (default 0). Their results go to

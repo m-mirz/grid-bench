@@ -81,6 +81,11 @@ class ToolAdapter(ABC):
         on demand). None: this process."""
         return None
 
+    def worker_pids(self) -> list[int]:
+        """Processes the tool computes in beside that one, once `modules` are
+        imported; their memory is counted too."""
+        return []
+
     def version(self) -> str:
         return version(self.package)
 
