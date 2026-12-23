@@ -341,7 +341,8 @@ change to `tools/`, and commit what it writes. Conventions:
   APIs that take a thread count.
   Scaling numbers depend on the machine: `grid_bench.cpus` in each JSON
   records the cores the run had. Large batches (group `large`) are timed
-  at one thread and every core only (`case_thread_counts`): the counts
+  at one thread and every core only, 10 000-point sweeps at every core only
+  (`case_thread_counts`; the 1-thread view shows `·` there): the counts
   between would cost a CPU baseline hours, and the plot has them from the
   default cases.
 - CIM has operations instead of a solve (Import, Export, Validate,

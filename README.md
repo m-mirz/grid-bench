@@ -118,11 +118,14 @@ docstring justifies each setting and what it deliberately does not do:
 - **Solve (the headline):** one persistent model per tool and case, one
   untimed warm-up solve (JIT, first symbolic factorization), then repeated
   solves until 2 s are filled; the median is reported.
-- **Import:** file to model, median of 3 cold loads after one warm-up load.
+- **Import:** file to model, median of 3 cold loads after one warm-up load
+  (one load where that took over 5 s).
   Input conversion the benchmark does itself (`cases/prep.py`) is never
   timed.
 - **Memory:** peak RSS of a freshly spawned process after loading and
-  solving, minus the peak after merely importing the tool.
+  solving, minus the peak after merely importing the tool. For batch power
+  flow and N-1 that solve is on every core where the tool takes a thread
+  count, so it includes what each thread keeps.
 - **Failures are results:** non-convergence, importer crashes and timeouts
   are recorded with the tool's real exception.
 - **Isolation:** one container per tool, no network, run one at a time.

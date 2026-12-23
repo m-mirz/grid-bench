@@ -118,10 +118,10 @@ code{font-size:13px;background:var(--chip);padding:1px 5px;border-radius:4px}
 
 <h2>How every problem is measured</h2>
 <ul>
-<li><b>Solve</b> is timed warm: one persistent model, one untimed warm-up solve, then repeated solves (median shown). <b>Import</b> is the median of 3 cold loads after one warm-up load.</li>
+<li><b>Solve</b> is timed warm: one persistent model, one untimed warm-up solve, then repeated solves (median shown). <b>Import</b> is the median of 3 cold loads after one warm-up load (one load where that took over 5 s).</li>
 <li><b>Oracle.</b> Tier 1 (MATPOWER cases): the residual <code>V·conj(Ybus·V) − S</code> with Ybus built from the case's MATPOWER file by the benchmark itself. Tier 2 (CGMES fixtures): deviation from the case's published SV solution. Each problem's own check builds on these; it is described with the problem, above.</li>
 <li><b>Settings.</b> Every setting of every tool is justified in its adapter's docstring, including what it deliberately does not do.</li>
-<li><b>Memory</b> is the peak RSS of a fresh process loading and solving the case, minus the peak after importing the tool (values below 1 MB are drawn at 1 MB on the log axis). Only the benchmark process counts: cgmes2pgm's Fuseki server is not included.</li>
+<li><b>Memory</b> is the peak RSS of a fresh process loading and solving the case, minus the peak after importing the tool (values below 1 MB are drawn at 1 MB on the log axis). For batch power flow and N-1, that solve is on every core where the tool takes a thread count, so it includes what each thread keeps and depends on the machine. Only the benchmark process counts: cgmes2pgm's Fuseki server is not included.</li>
 <li><b>GPU tools</b> solve the same problems, cases and settings under the same oracle, on the machines named at the top of the page: each solver runs on the hardware it would be run on, so a comparison is of solver and hardware together. Its timed call ends with a device synchronize; its memory is host RSS only, not device memory.</li>
 </ul>
 <template id="methods">
@@ -136,7 +136,7 @@ code{font-size:13px;background:var(--chip);padding:1px 5px;border-radius:4px}
 <details><summary>Full method</summary><p><b>AC optimal power flow</b>: MATPOWER's AC-OPF on PGLib-OPF v23.07 cases (polynomial cost; power-flow equations; voltage, generator, branch MVA and angle-difference limits), flat start, tolerance 1e-6. The oracle checks the solution's feasibility against the MATPOWER file and recomputes its cost, accepted at most 0.01% above PGLib's published reference (a local optimum given to five digits).</p></details></div>
 <div data-kind="batch"><p><b>AC batch power flow</b>: each case with 100 operating points, solved in one timed call with the base case. Times are per scenario.</p>
 <dl class="facts"><dt>Start</dt><dd>Base case flat, then each scenario from the tool's base-case solution (power-grid-model: flat).</dd><dt>Tolerance</dt><dd>1e-8 p.u.</dd><dt>Threads</dt><dd>1, 2, 4, … up to every core with a batch API; a loop on one thread without one.</dd><dt>Graded</dt><dd>Every scenario of every thread count, by the residual with that scenario's demand.</dd></dl>
-<details><summary>Full method</summary><p><b>AC batch power flow</b>: each case with 100 operating points (every bus's demand along a daily curve between 60% and 100% of the case, 5% noise per bus, generators redispatched in proportion), all solved in one timed call with the base case: the base case from a flat start, then each scenario the problem of the AC power flow tab, started from the tool's own base-case solution, as a sweep from a solved base case is run (power-grid-model takes no start voltages and starts flat). Tools with a batch API run it at 1, 2, 4, … threads, up to every core available; a tool without one runs a loop of its single solve, on one thread. Times are per scenario. The oracle grades every scenario of every thread count. The GPU tools, and the CPU tools chosen to compare with them, also run 1,000 and 10,000 operating points on the larger cases, since 100 leave a GPU mostly idle; CPU tools run these, and the full N-1 cases, at one thread and at every core only.</p></details></div>
+<details><summary>Full method</summary><p><b>AC batch power flow</b>: each case with 100 operating points (every bus's demand along a daily curve between 60% and 100% of the case, 5% noise per bus, generators redispatched in proportion), all solved in one timed call with the base case: the base case from a flat start, then each scenario the problem of the AC power flow tab, started from the tool's own base-case solution, as a sweep from a solved base case is run (power-grid-model takes no start voltages and starts flat). Tools with a batch API run it at 1, 2, 4, … threads, up to every core available; a tool without one runs a loop of its single solve, on one thread. Times are per scenario. The oracle grades every scenario of every thread count. The GPU tools, and the CPU tools chosen to compare with them, also run 1,000 and 10,000 operating points on the larger cases, since 100 leave a GPU mostly idle; CPU tools run the 1,000, and the full N-1 cases, at one thread and at every core only, and the 10,000 at every core only, since at one thread their time per scenario is that of the 1,000.</p></details></div>
 <div data-kind="n1"><p><b>AC N-1 contingencies</b>: each transmission case with 200 single-branch outages that keep the grid connected, solved in one timed call with the base case. Times are per outage.</p>
 <dl class="facts"><dt>Start</dt><dd>Base case flat, then each outage from the tool's base-case solution (power-grid-model: flat).</dd><dt>Tolerance</dt><dd>1e-8 p.u.</dd><dt>Threads</dt><dd>1, 2, 4, … where the contingency API takes a thread count.</dd><dt>Graded</dt><dd>Every outage of every thread count, by the residual with that branch out.</dd></dl>
 <details><summary>Full method</summary><p><b>AC N-1 contingencies</b>: each transmission case with 200 single-branch outages that keep the grid connected (all 19 of case14), solved in one timed call with the base case, each outage started from the tool's own base-case solution (power-grid-model takes no start voltages and starts flat). Contingency APIs that take a thread count run at 1, 2, 4, … threads. Times are per outage. The oracle grades every outage of every thread count against the case with that branch out. The GPU tools, and the CPU tools chosen to compare with them, also run every outage that keeps the grid connected and converges (input "all outages", up to 14,384 on case9241pegase).</p></details></div>
@@ -181,11 +181,15 @@ const fmt = ms => ms < 10 ? ms.toFixed(3) : ms < 1000 ? ms.toFixed(1) : Math.rou
 // A batch case has a solve record per thread count: one thread, or the fastest.
 function row(t, c, op) {
   const rs = D.rows.filter(r => r.tool === t && r.case === c && r.op === op);
-  if (rs.length < 2) return rs[0];
-  return state.threads === "1" ? rs.find(r => r.threads === 1) : rs.reduce((a, b) => a.median <= b.median ? a : b);
+  if (atOne() && op === "solve") return rs.find(r => r.threads === 1);
+  return rs.length < 2 ? rs[0] : rs.reduce((a, b) => a.median <= b.median ? a : b);
 }
 const outages = () => D.kind === "n1" || D.kind === "dcn1";   // per-outage times
 const batch = () => D.kind === "batch" || outages();   // per-scenario times, a thread axis
+const atOne = () => batch() && state.threads === "1";
+// In the 1-thread view, a case timed at more threads only (the 10,000-scenario sweeps), which is no failure.
+const notAtOne = (t, c) => atOne() && !row(t, c, "solve")
+  && D.rows.some(r => r.tool === t && r.case === c && r.op === "solve") && !fail(t, c, "solve");
 const dcKind = () => D.kind === "dc" || D.kind === "dcn1";
 // A GPU tool has no thread count: its one run is no "1 thread" result.
 const shown = t => !state.off.has(t.name) && !(t.gpu && batch() && state.op === "solve" && state.threads === "1");
@@ -208,6 +212,8 @@ const MEM_KEY = {import: "rss_import_mb", export: "rss_export_mb", validate: "rs
 const MEM_NAME = {import: "Import", export: "Import + export", validate: "Validate"};
 const memKey = r => cim() ? MEM_KEY[state.memop] : r.rss_solve_mb !== undefined ? "rss_solve_mb" : "rss_import_mb";
 const memAdded = r => r && r[memKey(r)] !== undefined ? r[memKey(r)] - r.rss_baseline_mb : undefined;
+// The threads a batch's memory was measured at: every core, or one in a record that does not say (an older run).
+const memOn = (t, r) => batch() && r.rss_solve_mb !== undefined ? `, solved ${onWhat(t, {threads: r.rss_solve_threads || 1})}` : "";
 const validating = () => state.op === "validate" || (cim() && state.op === "memory" && state.memop === "validate");
 // The record a view reads, and the value it plots: memory lives on the import record.
 const recOp = () => state.op !== "memory" ? state.op : validating() ? "validate" : "import";
@@ -248,7 +254,7 @@ function chartCases() {
 function chartMissing() {
   const cases = chartCases(), missing = [];
   for (const t of D.tools.filter(shown)) {
-    const mine = cases.filter(c => reads(t, c) && !skipped(t.name, c) && !(validating() && !validator(t)));
+    const mine = cases.filter(c => reads(t, c) && !skipped(t.name, c) && !(state.op === "solve" && notAtOne(t.name, c)) && !(validating() && !validator(t)));
     const gone = mine.filter(c => { const r = rec(t.name, c); return !r || val(r) === undefined; });
     if (gone.length) missing.push(`${t.display} (${gone.length} of ${mine.length})`);
   }
@@ -298,7 +304,7 @@ function chart() {
     else if (r.sv_n) acc = `vs published SV: median ${(r.sv_dv_median * 100).toFixed(3)}%, max ${(r.sv_dv_max * 100).toFixed(2)}%`;
     const what = state.op === "memory"
       ? cim() ? `${MEM_NAME[state.memop]}: +${memAdded(r).toFixed(1)} MB peak over a ${Math.round(r.rss_baseline_mb)} MB baseline`
-      : `+${memAdded(r).toFixed(1)} MB peak over a ${Math.round(r.rss_baseline_mb)} MB baseline (import peak +${(r.rss_import_mb - r.rss_baseline_mb).toFixed(1)} MB)`
+      : `+${memAdded(r).toFixed(1)} MB peak over a ${Math.round(r.rss_baseline_mb)} MB baseline (import peak +${(r.rss_import_mb - r.rss_baseline_mb).toFixed(1)} MB)${memOn(t, r)}`
       : r.scenarios ? `${fmt(ms(r))} ms per scenario ${onWhat(t, r)} (batch of ${r.scenarios}: median ${fmt(r.median)} ms, ${r.rounds} rounds)`
       : `median ${fmt(r.median)} ms (min ${fmt(r.min)}, ${r.rounds} rounds)${r.iterations ? ` · ${r.iterations} iterations` : ""}`;
     tip.innerHTML = `<b>${esc(t.display)} · ${esc(p.c)}</b><span>${p.x.toLocaleString()} ${D.cases[p.c].graded ? "buses" : "nodes"} · ${what}<br>${state.op === "memory" ? "" : acc}</span>`;
@@ -343,7 +349,7 @@ function tables() {
     return ok.length ? ok.reduce((a, b) => a.median <= b.median ? a : b).tool : null; };
   $("#t-desc").textContent = state.op === "memory"
     ? (cim() ? {import: "Peak RSS of a fresh process loading the case", export: "Peak RSS of a fresh process loading the case and exporting it once", validate: "Peak RSS of a fresh process validating the case's files once"}[state.memop] + ", minus the RSS after importing the tool (hover for the baseline; for the Java libraries it includes the JVM, and the heap it has taken counts, collected or not)."
-      : "Peak RSS of a fresh process loading the case and solving it once, minus the peak after importing the tool (hover for the baseline). The Python process only: cgmes2pgm's Fuseki server is not included.")
+      : "Peak RSS of a fresh process loading the case and solving it once, minus the peak after importing the tool (hover for the baseline)." + (batch() ? " A tool with a thread count solves on every core (@n), so each worker's solver state counts; without @n, on one thread (hover)." : "") + " The Python process only: cgmes2pgm's Fuseki server is not included.")
     : state.op === "solve" && D.kind === "opf"
     ? "✓: feasible for the case (balance and every limit, from the MATPOWER file) and at most 0.01% above PGLib's reference cost (oracle, independent of every tool). ✗: a limit is broken or the cost is higher; hover the cell for which. ·: not run, the large cases are opt-in. Bold: the fastest ✓ in the row."
     : state.op === "solve" && dcKind()
@@ -358,7 +364,7 @@ function tables() {
     ? "The model the import built, written back to CGMES RDF/XML into an empty directory: median of repeated exports after one warm-up. Hover for files and bytes written."
     : state.op === "validate"
     ? "Files to violation report in one call, parsing included: median of 3 after one warm-up. cimoxide: its own rules; triplets and OpenCGMES: the ENTSO-E CGMES 3.0 SHACL shapes. ·: no validator. Hover for what was found."
-    : "File to model: median of 3 cold loads after one warm-up load. Memory: hover a cell.";
+    : "File to model: median of 3 cold loads after one warm-up load (one load where that took over 5 s). Memory: hover a cell.";
   let h = `<thead><tr><th>case</th><th>${unit}</th>${withInput ? '<th style="text-align:left">input</th>' : ""}${tools.map(t => `<th>${esc(t.display)}</th>`).join("")}</tr></thead><tbody>`;
   for (const c of cases) {
     const b = best(c);
@@ -366,11 +372,12 @@ function tables() {
     for (const t of tools) {
       if (!reads(t, c) || (validating() && !validator(t))) { h += `<td class="na" data-v="1e99">·</td>`; continue; }
       if (skipped(t.name, c)) { h += `<td class="na" data-v="1e99" title="not run: the large cases are opt-in">·</td>`; continue; }
+      if (state.op === "solve" && notAtOne(t.name, c)) { h += `<td class="na" data-v="1e99" title="not timed at one thread, only at every core">·</td>`; continue; }
       const r = rec(t.name, c);
       if (!r) { const op = recOp(), f = fail(t.name, c, op); h += `<td class="fail" data-v="1e98" title="${esc(f ? f.error : "not run")}">${f ? "FAILED" : "not run"}</td>`; continue; }
       if (state.op === "memory") {
         const mb = memAdded(r);
-        h += mb === undefined ? `<td class="na" data-v="1e97">—</td>` : `<td data-v="${mb}" title="${esc(`peak over a ${Math.round(r.rss_baseline_mb)} MB baseline after importing the tool`)}">${mb.toFixed(mb < 10 ? 1 : 0)}</td>`;
+        h += mb === undefined ? `<td class="na" data-v="1e97">—</td>` : `<td data-v="${mb}" title="${esc(`peak over a ${Math.round(r.rss_baseline_mb)} MB baseline after importing the tool${memOn(t, r)}`)}">${mb.toFixed(mb < 10 ? 1 : 0)}${batch() && r.rss_solve_threads > 1 ? ` <span class="meta">@${r.rss_solve_threads}</span>` : ""}</td>`;
         continue;
       }
       let cls = "", title = r.scenarios ? `batch of ${r.scenarios} ${onWhat(t, r)}: median ${fmt(r.median)} ms, ${r.rounds} rounds` : `${r.rounds} rounds, min ${fmt(r.min)} ms`;
@@ -402,7 +409,7 @@ function tables() {
     a += `<tr>${head(c, cases, withInput)}`;
     for (const t of tools) {
       const r = row(t.name, c, "solve");
-      if (!reads(t, c) || skipped(t.name, c)) { a += `<td class="na" data-v="1e99">·</td>`; continue; }
+      if (!reads(t, c) || skipped(t.name, c) || notAtOne(t.name, c)) { a += `<td class="na" data-v="1e99">·</td>`; continue; }
       if (!r) { a += `<td class="fail" data-v="1e98">failed</td>`; continue; }
       if (r.dc_max_dflow_mw !== undefined) { const w = Math.max(r.dc_max_balance_mw ?? 0, r.dc_max_dflow_mw);
         a += `<td class="${r.oracle_ok ? "ok" : "bad"}" data-v="${w}" title="${esc(verdict(r))}">${w.toExponential(1)}${r.dc_angles === false ? " (flows)" : ""}</td>`; }

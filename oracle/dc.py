@@ -37,7 +37,10 @@ base case's factorization and an exact rank-one update per outage
 (Sherman-Morrison: taking branch r out subtracts b_r c c' from B, c the
 branch's incidence vector, and moves its phase-shift injection back into
 P), one sparse solve per outage instead of a new factorization, so that
-thousands of outages on case9241pegase grade in minutes;
+thousands of outages on case9241pegase grade in minutes on one core, and
+with `workers` > 1 in that many processes (`spawn`, as `oracle.batch`), each
+with its own factorization of the base case, reduced here in outage order so
+the record is the one a serial check writes;
 `tests/test_dc.py` checks it against the rebuilt model of every outage.
 
 Both against `tol_mw` (the AC tolerance, `RESIDUAL_OK_MVA`): DC is linear,
@@ -45,7 +48,8 @@ so a correct tool is exact to round-off, and a model difference (a
 resistance included, a phase shift or tap dropped, Gs ignored) shows as a
 large residual at exactly the buses and branches it touches.
 """
-from collections.abc import Callable
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
@@ -203,7 +207,7 @@ def outage_models(mpc: dict, rows):
 
 
 def check_outages(mpc: dict, rows, bus_ids: list[str] | None, va_deg: np.ndarray | None, branch_rows: list[int],
-                  pf_mw: np.ndarray, tol_mw: float) -> dict:
+                  pf_mw: np.ndarray, tol_mw: float, workers: int = 1) -> dict:
     """DC N-1: one solution per outage (outages x buses, outages x branch
     rows), outage k the case with branch row `rows[k]` out; the maxima over
     all of them, the number that failed and the worst."""
@@ -214,11 +218,16 @@ def check_outages(mpc: dict, rows, bus_ids: list[str] | None, va_deg: np.ndarray
         "one row per outage"
     worst, failed, worst_k, worst_v = None, 0, 0, -1.0
     agg = {"dc_max_balance_mw": 0.0 if angles else None, "dc_max_dflow_mw": 0.0}
-    bpos = rpos = None
-    for k, (mdl_k, _, pf_ref) in enumerate(outage_models(mpc, rows)):
-        if rpos is None:
-            bpos, rpos = _positions(mdl_k, bus_ids, branch_rows, len(pf_ref))
-        r = _grade(mdl_k, pf_ref, bpos, np.asarray(va_deg[k], float) if angles else None, rpos, pf_mw[k], tol_mw)
+    if workers > 1:
+        # About eight chunks per worker: even load, and few outages' results in flight at once.
+        bounds = np.linspace(0, n, min(n, 8 * workers) + 1).astype(int)
+        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            parts = pool.map(_grade_outages, [(mpc, rows[a:b], bus_ids, va_deg[a:b] if angles else None, branch_rows,
+                                               pf_mw[a:b], tol_mw) for a, b in zip(bounds[:-1], bounds[1:])])
+            graded = [r for part in parts for r in part]
+    else:
+        graded = _grade_outages((mpc, rows, bus_ids, va_deg, branch_rows, pf_mw, tol_mw))
+    for k, r in enumerate(graded):
         failed += not r["oracle_ok"]
         for f in agg:
             if r[f] is not None:
@@ -229,3 +238,15 @@ def check_outages(mpc: dict, rows, bus_ids: list[str] | None, va_deg: np.ndarray
     return {**agg, **{f: worst[f] for f in ("dc_angles", "dc_worst_bus", "dc_worst_branch", "dc_n_buses",
                                              "dc_n_reported_buses", "dc_n_branches", "dc_n_reported_branches")},
             "scenarios": n, "scenarios_failed": failed, "worst_scenario": worst_k, "oracle_ok": failed == 0}
+
+
+def _grade_outages(args) -> list[dict]:
+    """The grade of each outage in `rows`, its results the rows of `va_deg`, `pf_mw`."""
+    mpc, rows, bus_ids, va_deg, branch_rows, pf_mw, tol_mw = args
+    out, bpos, rpos = [], None, None
+    for k, (mdl_k, _, pf_ref) in enumerate(outage_models(mpc, rows)):
+        if rpos is None:
+            bpos, rpos = _positions(mdl_k, bus_ids, branch_rows, len(pf_ref))
+        va = None if va_deg is None else np.asarray(va_deg[k], float)
+        out.append(_grade(mdl_k, pf_ref, bpos, va, rpos, pf_mw[k], tol_mw))
+    return out

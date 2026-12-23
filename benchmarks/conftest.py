@@ -4,7 +4,7 @@
   (default: every case in `cases.registry.DEFAULT_GROUPS`); a batch
   benchmark's solve test also runs once per thread count
   (`BatchAdapter.thread_counts`, or `--threads 1,4`; a large batch at the
-  ends only, `adapters.batch_adapter.case_thread_counts`).
+  ends only and a 10 000-point sweep at the last only, `adapters.batch_adapter.case_thread_counts`).
 - Every failed test (non-convergence, import error, timeout) is recorded
   with its tool, case, operation and real exception line, and written into
   the pytest-benchmark JSON under `failures`, so a report shows

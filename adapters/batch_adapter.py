@@ -84,7 +84,12 @@ def case_thread_counts(case: str, counts: tuple[int, ...]) -> tuple[int, ...]:
     batch (group `large`) only the ends, one thread and every core. Those
     are what the GPU tools are compared against, and every count between costs a
     CPU baseline about an hour on the 10 000-scenario sweeps; the scaling
-    plot keeps its full axis on the default cases."""
+    plot keeps its full axis on the default cases. A sweep of 10 000 is timed
+    at every core only: at one thread its time per scenario is that of the
+    1 000 (within 1.2 % on all four grids, gridoxide and lightsim2grid), for up
+    to six minutes a solve."""
+    if CASES[case].get("scenarios", 0) >= 10_000:
+        return counts[-1:]
     return (counts[0], counts[-1]) if "large" in CASES[case]["groups"] and len(counts) > 2 else counts
 
 

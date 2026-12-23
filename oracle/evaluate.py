@@ -94,6 +94,11 @@ def evaluate(case: str, vm: dict[str, float], va_deg: dict[str, float],
 # about 5 min on one, and the large batches are graded once per thread count.
 # Below it, starting the processes costs more than they save.
 PARALLEL_MIN_VOLTAGES = 1_000_000
+# The same for DC N-1, in branch flows (outages x branches), of which one
+# core grades about 5.5 million a second: only case9241pegase#dcn1-full (231
+# million, 41 s on one core, once per thread count) and case2869pegase's (17
+# million, 3 s) are worth it.
+PARALLEL_MIN_FLOWS = 10_000_000
 
 
 @lru_cache(maxsize=1)
@@ -126,5 +131,6 @@ def evaluate_dc(case: str, bus_ids: list[str], va_deg: np.ndarray, branch_rows: 
     mpc = _mpc(case)
     if CASES[case]["problem"] == "dcn1":
         rows = contingency.read(contingency_path(case))["branch_row"]
-        return dc.check_outages(mpc, rows, bus_ids, va_deg, branch_rows, pf_mw, tol_mw=RESIDUAL_OK_MVA)
+        workers = os.process_cpu_count() if len(rows) * len(branch_rows) >= PARALLEL_MIN_FLOWS else 1
+        return dc.check_outages(mpc, rows, bus_ids, va_deg, branch_rows, pf_mw, tol_mw=RESIDUAL_OK_MVA, workers=workers)
     return dc.check(mpc, bus_ids, va_deg, branch_rows, pf_mw, tol_mw=RESIDUAL_OK_MVA)

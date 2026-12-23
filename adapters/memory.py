@@ -8,7 +8,14 @@ measurement runs in a newly spawned process:
                      adapter uses (`SolverAdapter.modules`), so lazy imports
                      inside `load` are not charged to the case.
 - `rss_import_mb`:   peak resident memory while loading the case.
-- `rss_solve_mb`:    peak resident memory over loading plus one solve.
+- `rss_solve_mb`:    peak resident memory over loading plus one solve. For
+                     batch power flow and N-1 that solve is on the most
+                     threads the tool is timed at (`thread_counts`), so it
+                     includes each worker's own solver state and grows with
+                     the machine's cores: the memory the fastest run needs,
+                     not the least the problem does.
+- `rss_solve_threads`: that thread count, for those problems only. A record
+                     without it (before 2026-12-23) was solved on one thread.
 - `rss_export_mb`:   a CIM library's (no solve): peak resident memory over
                      loading plus one export, into a temporary directory.
 - `rss_validate_mb`: a CIM validator's peak resident memory over one
@@ -43,6 +50,7 @@ def _child(tool: str, case: str, operation: str) -> dict:
     import tempfile
 
     from adapters import get
+    from adapters.batch_adapter import BatchAdapter
     from adapters.solver_adapter import SolvingAdapter
     from cases.registry import CASES
 
@@ -66,7 +74,12 @@ def _child(tool: str, case: str, operation: str) -> dict:
         model = adapter.load(case)
         out["rss_import_mb"] = _status_mb("VmHWM", pid)
         if isinstance(adapter, SolvingAdapter):
-            adapter.solve(model)
+            if isinstance(adapter, BatchAdapter):
+                threads = max(adapter.thread_counts())
+                adapter.solve(model, threads)
+                out["rss_solve_threads"] = threads
+            else:
+                adapter.solve(model)
             out["rss_solve_mb"] = _status_mb("VmHWM", pid)
         else:
             with tempfile.TemporaryDirectory() as out_dir:
