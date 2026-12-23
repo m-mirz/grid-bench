@@ -33,7 +33,8 @@ Settings:
 - Thread count: not a setting (one GPU).
 
 Results (A100, 0.4.0 with cuDSS 1.0.0, `results-docker/gpu/`; ms per
-scenario, 0.2.0rc0 with cuDSS 0.8.0 in parentheses):
+scenario, 0.2.0rc0 with cuDSS 0.8.0 in parentheses, whose runs did not count
+the sweep's input):
 
     case            100            1 000                  10 000
     case1354pegase  0.34 (0.96)    0.31 (0.15, 485 NaN)   0.19 (0.12)
@@ -43,9 +44,11 @@ scenario, 0.2.0rc0 with cuDSS 0.8.0 in parentheses):
 
 - No scenario is NaN any more. With cuDSS 0.8.0 up to 92 % of a sweep was,
   changing from run to run and with the chunk size.
-- About three times faster at 100 scenarios, and mostly slower on the large
-  sweeps, by a third to a half at 10 000. The cause was not traced: gpusim2grid
-  and cuDSS changed together.
+- Three to four times faster at 100 scenarios. At 10 000 the input
+  (`set_injections_from_elements`, on the host) is a fifth to a quarter of the
+  call: 0.33 ms per scenario on case9241pegase. Without it the time is about
+  the old one (0.91 against 0.92 there, 0.82 against 0.92 on mvlv10616), and
+  0.15 against 0.12 on case1354pegase.
 - mvlv1004#sweep is still rejected: 4 Newton steps from the base case leave 25
   of its 100 scenarios at up to 3.3e-3 MVA, above the oracle's 1e-3 (heavily
   loaded feeders, down to 0.67 p.u.): the fixed step count, reported, not
