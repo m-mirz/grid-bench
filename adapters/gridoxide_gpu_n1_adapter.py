@@ -32,7 +32,10 @@ only GPU tool here of which that holds.
     case2869pegase#n1-full   0.61       0.26, 1 failed    out of memory        (0.27)
     case9241pegase#n1-full   2.24       0.86, 16 failed   out of memory        (1.26)
 
-gpusim2grid and ExaPF.jl both run cuDSS 0.8.0, and both fail
+gpusim2grid's figures here are 0.2.0rc0's. Since 0.4.0 it runs cuDSS 1.0.0,
+accepts all of case2869pegase#n1 and is faster on every `#n1` case
+(adapters/gpusim2grid_n1_adapter.py). In that comparison it and ExaPF.jl both
+ran cuDSS 0.8.0, and both failed
 case2869pegase#n1, which gridoxide on 1.0.0 solves whole. gpusim2grid is
 accepted only on case1354pegase#n1 and case9241pegase#n1, 1.1-1.3x faster
 there, for the batch adapter's reasons (e35773e's message said 1.1-2.6x,
