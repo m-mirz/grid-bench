@@ -1,48 +1,33 @@
 # TODO
 
+## Before the next full run
+
+One run of every tool on one machine replaces all published results: they
+predate gridoxide's `Model` API, the memory of batch and N-1 on every core,
+and the two grids added on 2026-12-23, and the CIM ones are from another
+machine.
+
+- Update the tool pins. Most are from October 2026, and lightsim2grid,
+  pandapower, pypowsybl, PyPSA, rustpower and VeraGrid (a major version) have
+  since had releases; the Julia packages are not checked yet. One tool at a
+  time, with its smoke cases.
+- Try the new cases on every tool, by name: `pglib_case19402_goc` (power flow
+  and `#dc`), and `pglib_opf_case78484_epigrids` on those that run the large
+  OPF cases. A solve over 15 minutes passes the test's timeout: `too_slow`.
+
 ## Faster runs
 
-Measured on the 2026-10-31 GPU run (A100 machine, 30 cores): the timed
-rounds are 3 to 50 % of a run's wall time.
+- The memory measurement (`adapters/memory.py`) starts a process per case.
+  For a Julia or GPU tool that is start-up and compilation each time: about 30
+  of examodelspower_gpu's 47 minutes. One process measuring every case in
+  turn would save it, if a case's peak does not carry over to the next.
+- `SLOW_SOLVE_SECONDS` at 10 instead of 30 would save about a tenth of the
+  solving time. The first round of a 10 to 31 s solve is within 1.7 % of the
+  median of five for nine in ten, but up to 9 % off.
+- A CPU-optimized machine for the CPU tools, all of them (the report stops on
+  a mix), with a baseline's ratio between the two machines as a note.
 
-- The memory measurement (`adapters/memory.py`) spawns a fresh process per
-  case. For a Julia tool that is Julia's start and package load, for a GPU
-  tool also the first solve's kernel compilation: examodelspower_gpu 9 s
-  import + 89 s first solve (case14), so about 30 of its 47 minutes for 18
-  cases; exapf_gpu's power flow 751 s wall for 27 s timed. Profile the
-  other tools likewise, then consider one memory child per session that
-  measures every case in turn (load, solve, release, reset `VmHWM`),
-  after checking that a case's peak does not carry over to the next.
-- `SLOW_SOLVE_SECONDS = 30`: a 29 s solve still gets a warm-up and 5
-  rounds; 57 passing tests take over 60 s in total. 10 s would cut those
-  with no visible change in a median.
-- `docker/run_single.sh` runs every problem a tool has. A CPU baseline in
-  `results-docker/gpu/` only needs power flow, batch and N-1; the rest
-  (lightsim2grid's DC, gridoxide's SE, OPF on the large PGLib cases with
-  Ipopt, DC) is written there and deleted. A `--problems` option.
-- A CPU-optimized machine for the CPU tools: rerun all of them there (the
-  report stops on a mix), with the large cases for the fastest, since most
-  have not run them. Then publish a baseline's ratio between the two
-  machines as a note, not to rescale anything.
-- gridoxide_gpu's results report version 0.3.0: built from 1dd1c96, which
-  differs from v0.4.0 only in its version numbers. The next rerun at the
-  pinned commit replaces them, and records the commit on DC too.
-- gridoxide's published results, CPU and GPU, are from before its `Model` API,
-  which the adapters now use. Rerun both tools.
-- `docker/build.sh <tool>` does not build the harness image, which
-  `run_single.sh`'s prep needs; without it every input is missing and the
-  run records only failures.
+## Checks
 
-## OPF at the limit of 500
-
-- veragrid's pglib_opf_case2869_pegase still carries its failure at the old
-  limit of 200 (its rerun hit a 300 s timeout, not the limit). Rerun it at
-  pytest's default timeout, up to 30 minutes, and merge it as the other
-  limit reruns were (`grid_bench.reruns`).
-
-## GPU tools
-
-- examodelspower_gpu: case13659pegase was accepted in one run and stalled
-  in the next with the same pins (iteration counts on the device vary by 1
-  or 2 between runs). Find where the run-to-run difference comes from
-  (cuDSS?) before reading much into one run's verdict on it.
+- gridoxide has no entry in `benchmarks/smoke_expectations.json`, so
+  `tools/check_smoke.py gridoxide` fails and no change in an outcome is seen.
