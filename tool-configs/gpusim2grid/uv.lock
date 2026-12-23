@@ -74,11 +74,11 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 build = [
-    { name = "cmake", specifier = ">=3.18" },
+    { name = "cmake", specifier = ">=3.24" },
     { name = "ninja", specifier = ">=1.11" },
     { name = "numpy", specifier = ">=2.2" },
-    { name = "pybind11", specifier = ">=2.12" },
-    { name = "scikit-build-core", specifier = ">=0.10" },
+    { name = "pybind11", specifier = ">=3.1" },
+    { name = "scikit-build-core", specifier = ">=0.11" },
     { name = "scipy", specifier = ">=1.15" },
 ]
 
