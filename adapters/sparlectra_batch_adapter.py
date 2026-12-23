@@ -19,15 +19,13 @@ generator bus to its imported value plus the scenario's change (`Pd`,
 bus only the total enters the equations), in MW and MVAr, joined by MATPOWER
 bus number through the importer's own `busOrigIdxDict` (one load prosumer
 per loaded bus asserted). One Julia call per scenario; the changes are
-passed once, in `load`.
+passed in `set_inputs`.
 """
 import numpy as np
 
-from adapters.batch_adapter import LoopBatchAdapter, base_case, scenarios
+from adapters.batch_adapter import LoopBatchAdapter, base_case, bus_changes, change_joins, scenarios
 from adapters.solver_adapter import MAX_ITERATIONS, TOLERANCE_PU, DidNotConverge
 from adapters.sparlectra_adapter import SparlectraAdapter, _gb
-from cases.matpower import BUS_I, PD, PG, QD, parse_m
-from cases.registry import CASES
 
 
 class SparlectraBatch(LoopBatchAdapter):
@@ -45,21 +43,16 @@ class SparlectraBatch(LoopBatchAdapter):
 
     def load(self, case):
         base = base_case(case)
-        mpc, sweep = parse_m(CASES[base]["file"]), scenarios(case)
-        numbers = np.union1d(sweep["load_bus"], sweep["gen_bus"])
-        pos = {int(b): i for i, b in enumerate(numbers)}
-        row = {int(b): i for i, b in enumerate(mpc["bus"][:, BUS_I])}
-        n = len(sweep["scale"])
-        dp_load, dq_load, dp_gen = (np.zeros((len(numbers), n)) for _ in range(3))
-        for b, pd, qd in zip(sweep["load_bus"], sweep["pd"].T, sweep["qd"].T):
-            dp_load[pos[int(b)]] = pd - mpc["bus"][row[int(b)], PD]
-            dq_load[pos[int(b)]] = qd - mpc["bus"][row[int(b)], QD]
-        for b, r, pg in zip(sweep["gen_bus"], sweep["gen_row"], sweep["pg"].T):
-            dp_gen[pos[int(b)]] += pg - mpc["gen"][r, PG]
+        sweep = scenarios(case)
+        joins = change_joins(base, sweep)
         model = self.single.load(base)
         ids = [str(i) for i in _gb().solution(model)[0]]
-        return {"single": model, "sweep": sweep, "bus_ids": ids,
-                "jl_sweep": _gb().load_sweep(model, numbers.tolist(), dp_load, dq_load, dp_gen)}
+        return {"single": model, "sweep": sweep, "bus_ids": ids, "joins": joins,
+                "jl_sweep": _gb().load_sweep(model, joins["numbers"].tolist(), *bus_changes(joins, sweep))}
+
+    def set_inputs(self, model, sweep):
+        _gb().set_inputs_b(model["jl_sweep"], *bus_changes(model["joins"], sweep))   # set_inputs!
+        model["sweep"] = sweep
 
     def solve_base(self, model):
         if _gb().solve_sweep_base_b(model["single"], model["jl_sweep"], TOLERANCE_PU, MAX_ITERATIONS) < 0:

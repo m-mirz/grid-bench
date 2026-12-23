@@ -14,9 +14,8 @@ Input: `Model.load` on `cases.prep`'s `.m` (`m_path`), gridoxide's own
 MATPOWER reader, with `tol=TOLERANCE_PU` and `max_iter=MAX_ITERATIONS`.
 Scenarios and joins: the CPU batch adapter's (`changes` in
 adapters/gridoxide_batch_adapter.py), each load's `Pd` and `Qd` and each
-generator's `Pg` by id. Written into the session in `load` (`set_scenarios`,
-the conversion of the Python dicts not timed, as gpusim2grid's
-`set_injections_from_elements`).
+generator's `Pg` by id. Built and written into the session in `set_inputs`
+(`set_scenarios`).
 
 Settings:
 - The timed call is gridoxide's solve of the base case on the CPU from flat
@@ -81,8 +80,8 @@ plans/GPU_BATCH_PLAN.md, "Correction: A fails on 0.8.0"), which is why
 gridoxide-gpu refuses it, and four fixed steps. Here a scenario takes 3 to 12
 steps, most of them chord steps, a column of a shared solve each.
 """
-from adapters.batch_adapter import BatchAdapter, base_case
-from adapters.gridoxide_batch_adapter import batch_solution, changes, check
+from adapters.batch_adapter import BatchAdapter, base_case, scenarios
+from adapters.gridoxide_batch_adapter import batch_solution, changes, check, element_ids
 from adapters.gridoxide_gpu_adapter import CAPACITY, CHORD_BELOW, CHORD_STEPS, GridoxideGpu, session, solve_base
 
 
@@ -96,8 +95,13 @@ class GridoxideGpuBatch(GridoxideGpu, BatchAdapter):
 
     def load(self, case):
         model, gpu = session(base_case(case))
-        gpu.set_scenarios(changes(case, model))
-        return {"model": model, "gpu": gpu, "found": None}
+        sweep = scenarios(case)
+        held = {"model": model, "gpu": gpu, "ids": element_ids(sweep, model), "found": None}
+        self.set_inputs(held, sweep)
+        return held
+
+    def set_inputs(self, model, sweep):
+        model["gpu"].set_scenarios(changes(model["ids"], sweep))
 
     def solve(self, model, threads=1):
         assert threads == 1, "one GPU: threads are not a setting"

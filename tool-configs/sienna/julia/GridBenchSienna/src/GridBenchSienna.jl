@@ -64,12 +64,26 @@ PowerFlows solves several operating points of one system
 (`solve_power_flow!` over its time steps, one after another). Every column is
 seeded from the system; each scenario's change of injections and withdrawals
 per bus (p.u. on the system base, rows `numbers`, MATPOWER bus numbers) is
-added to its column. `base`: the case's single power flow (`load`'s model,
+added to the system's own (`p_in0`, `p_out0`, `q_out0`) in its column
+(`set_inputs!`). `base`: the case's single power flow (`load`'s model,
 on the same system), whose solution every column starts from.
 """
 struct Batch
     data::PF.ACPowerFlowData
     base::Model
+    ix::Vector{Int}   # the data's row of each row of the change matrices
+    p_in0::Vector{Float64}
+    p_out0::Vector{Float64}
+    q_out0::Vector{Float64}
+end
+
+"""The values of a sweep in place of those the time steps hold."""
+function set_inputs!(b::Batch, dp_injection::AbstractMatrix, dp_withdrawal::AbstractMatrix,
+                     dq_withdrawal::AbstractMatrix)
+    b.data.bus_active_power_injections[b.ix, :] .= b.p_in0 .+ dp_injection
+    b.data.bus_active_power_withdrawals[b.ix, :] .= b.p_out0 .+ dp_withdrawal
+    b.data.bus_reactive_power_withdrawals[b.ix, :] .= b.q_out0 .+ dq_withdrawal
+    return nothing
 end
 
 function load_batch(path::AbstractString, numbers::AbstractVector, dp_injection::AbstractMatrix,
@@ -84,11 +98,12 @@ function load_batch(path::AbstractString, numbers::AbstractVector, dp_injection:
     end
     lookup = PF.get_bus_lookup(data)
     ix = [lookup[Int(b)] for b in numbers]
-    data.bus_active_power_injections[ix, :] .+= dp_injection
-    data.bus_active_power_withdrawals[ix, :] .+= dp_withdrawal
-    data.bus_reactive_power_withdrawals[ix, :] .+= dq_withdrawal
     @assert PF.get_bus_lookup(base.data) == lookup
-    return Batch(data, base)
+    own(x) = x[ix, 1]   # every column is seeded alike
+    batch = Batch(data, base, ix, own(data.bus_active_power_injections), own(data.bus_active_power_withdrawals),
+                  own(data.bus_reactive_power_withdrawals))
+    set_inputs!(batch, dp_injection, dp_withdrawal, dq_withdrawal)
+    return batch
 end
 
 """The base case from flat start (the single power flow), then every time

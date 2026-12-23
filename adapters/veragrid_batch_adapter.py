@@ -13,12 +13,11 @@ losses (a `baseMVA` other than 100 is applied inconsistently, so every
 distribution sweep is solved wrongly; offline generators and generators on
 PQ-typed buses regulate voltage).
 
-Scenarios: the grid's profiles, set in `load` (`create_profiles` with one
-step per scenario, then each element's `P_prof`, `Q_prof`): input data, as
-the profiles of a real time series are. `parse_matpower_file` makes one
-load per bus with a nonzero `Pd` or `Qd`, its `bus.code` the MATPOWER
-number, and one generator per gen row, in order (asserted against the
-case's gen buses). Offline generators keep their own P.
+Scenarios: the grid's profiles (`create_profiles` with one step per scenario
+in `load`), each element's `P_prof` and `Q_prof` set in `set_inputs`.
+`parse_matpower_file` makes one load per bus with a nonzero `Pd` or `Qd`, its
+`bus.code` the MATPOWER number, and one generator per gen row, in order
+(asserted against the case's gen buses). Offline generators keep their own P.
 
 Settings: the power-flow adapter's `PowerFlowOptions` (Newton-Raphson, no
 fallback, every outer-loop control off, `TOLERANCE_PU`, `MAX_ITERATIONS`).
@@ -89,23 +88,28 @@ class VeragridBatch(BatchAdapter):
         load_bus = [int(ld.bus.code) for ld in grid.loads]
         assert len(set(load_bus)) == len(load_bus) == len(sweep["load_bus"]), "one load per loaded bus"
         col = columns(load_bus, sweep["load_bus"])
-        for ld, c in zip(grid.loads, col):
-            ld.P_prof.set(sweep["pd"][:, c])
-            ld.Q_prof.set(sweep["qd"][:, c])
 
         gen = parse_m(CASES[base]["file"])["gen"]
         assert [int(g.bus.code) for g in grid.generators] == gen[:, GEN_BUS].astype(int).tolist(), \
             "one generator per gen row"
-        for g, pg in zip([grid.generators[r] for r in sweep["gen_row"]], sweep["pg"].T):
-            g.P_prof.set(pg)
 
         settings = dict(
             solver_type=vg.SolverType.NR, retry_with_other_methods=False, initialize_with_existing_solution=False,
             distributed_slack=False, control_q=False, control_taps_modules=False, control_taps_phase=False,
             control_remote_voltage=True, tolerance=TOLERANCE_PU, max_iter=MAX_ITERATIONS, verbose=0)
-        return {"base": vg.PowerFlowDriver(grid, vg.PowerFlowOptions(**settings)), "grid": grid,
-                "driver": vg.PowerFlowTimeSeriesDriver(grid, vg.PowerFlowOptions(**settings, use_stored_guess=True)),
-                "n": n, "bus_ids": [str(b.code) for b in grid.get_buses()], "v": None}
+        model = {"base": vg.PowerFlowDriver(grid, vg.PowerFlowOptions(**settings)), "grid": grid,
+                 "driver": vg.PowerFlowTimeSeriesDriver(grid, vg.PowerFlowOptions(**settings, use_stored_guess=True)),
+                 "n": n, "load_col": col, "bus_ids": [str(b.code) for b in grid.get_buses()], "v": None}
+        self.set_inputs(model, sweep)
+        return model
+
+    def set_inputs(self, model, sweep):
+        grid = model["grid"]
+        for ld, c in zip(grid.loads, model["load_col"]):
+            ld.P_prof.set(sweep["pd"][:, c])
+            ld.Q_prof.set(sweep["qd"][:, c])
+        for r, pg in zip(sweep["gen_row"], sweep["pg"].T):
+            grid.generators[r].P_prof.set(pg)
 
     def solve(self, model, threads=1):
         assert threads == 1, "VeraGrid's own time-series engine runs on one thread"

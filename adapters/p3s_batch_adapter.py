@@ -14,8 +14,8 @@ p3s's Ybus, so every sweep whose case has one does not converge.
 Scenarios: the element tables of `pandapower_batch_adapter.scenario_tables`
 (the same joins on the same nets, through `old_index` since the buses are
 renumbered), turned into the per-bus injection matrix by p3s's own
-`p3s.timeseries.build_sbus_matrix`, in `load`: it is the scenario data in
-the form the solver takes, as PGM's update dataset is.
+`p3s.timeseries.build_sbus_matrix`, in `set_inputs`: it is the scenario data
+in the form the solver takes, as PGM's update dataset is.
 
 Settings:
 - `solve_batch(Sbus, V0, ...)` on the `nr_klu.Solver` that p3s's own
@@ -43,7 +43,7 @@ import numpy as np
 
 from adapters.batch_adapter import BatchAdapter, BatchSolution, base_case, scenarios
 from adapters.p3s_adapter import P3sAdapter
-from adapters.pandapower_batch_adapter import scenario_tables
+from adapters.pandapower_batch_adapter import scenario_joins, scenario_tables
 from adapters.solver_adapter import MAX_ITERATIONS, TOLERANCE_PU, DidNotConverge
 
 
@@ -61,19 +61,26 @@ class P3sBatch(BatchAdapter):
 
     def load(self, case):
         from p3s import nr_klu
-        from p3s.timeseries import build_sbus_matrix
         model = self.single.load(base_case(case))
         net, npf = model["net"], model["npf"]
-        tables = scenario_tables(net, scenarios(case))
-        sbus = build_sbus_matrix(npf, net, {key: values.T for key, values in tables.items()})
         y = npf._YBus   # noqa: SLF001, the arrays p3s's own calculate_timeseries_cpp hands the solver
         solver = nr_klu.Solver(np.ascontiguousarray(y.indptr, dtype=np.int32),
                                np.ascontiguousarray(y.indices, dtype=np.int32),
                                np.ascontiguousarray(y.data, dtype=np.complex128),
                                np.ascontiguousarray(npf.busses["pv"], dtype=np.int32),
                                np.ascontiguousarray(npf.busses["pq"], dtype=np.int32))
-        return {"solver": solver, "sbus": np.ascontiguousarray(sbus, dtype=np.complex128), "single": model,
-                "bus_ids": [str(int(i) + 1) for i in net.bus.old_index], "v": None}
+        sweep = scenarios(case)
+        batch = {"solver": solver, "single": model, "joins": scenario_joins(net, sweep),
+                 "bus_ids": [str(int(i) + 1) for i in net.bus.old_index], "v": None}
+        self.set_inputs(batch, sweep)
+        return batch
+
+    def set_inputs(self, model, sweep):
+        from p3s.timeseries import build_sbus_matrix
+        tables = scenario_tables(model["joins"], sweep)
+        sbus = build_sbus_matrix(model["single"]["npf"], model["single"]["net"],
+                                 {key: values.T for key, values in tables.items()})
+        model["sbus"] = np.ascontiguousarray(sbus, dtype=np.complex128)
 
     def solve(self, model, threads=1):
         self.single.solve(model["single"])

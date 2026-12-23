@@ -66,6 +66,9 @@ settings, a tool-independent oracle).
    (`adapters/batch_adapter.py`): every scenario the power-flow problem,
    started from the tool's own solution of the base case (solved from flat
    start in the same timed call), never from another scenario's result, the
+   sweep's values given to the tool from plain arrays in the same timed call
+   (`set_inputs`: new on every sweep, so part of its cost; its share recorded
+   as `input_ms`), joins and base values prepared in `load`, untimed, the
    tool's own thread setting with BLAS pinned to one thread, every scenario
    of every thread count graded. N-1 (`ContingencyAdapter`, same module):
    the same, every outage started from the base-case solution, as
@@ -230,7 +233,10 @@ internal compose network; the run scripts stop the sidecar afterwards.
    `BatchAdapter` (a native batch API, timed per thread count) or
    `LoopBatchAdapter` (the base case, then every scenario from its solution
    on the power-flow adapter's model, one thread), in `BATCHES`, `create_benchmarks("<tool>", "batch")`,
-   `<tool>-batch.json`. Scenarios are joined by bus number and gen row. On
+   `<tool>-batch.json`. Scenarios are joined by bus number and gen row, in
+   `load`; `set_inputs`, timed, turns the sweep's arrays into what the API
+   takes, in bulk. Give it another sweep (the scenarios reversed) and check
+   that the result follows. On
    `case14#sweep` a correct tool shows residuals around 1e-9 MVA on all 100
    scenarios, at every thread count. N-1 likewise: `<tool>_n1_adapter.py`
    on `ContingencyAdapter` or `LoopContingencyAdapter`, in `CONTINGENCIES`,
@@ -343,6 +349,8 @@ change to `tools/`, and commit what it writes. Conventions:
   median over its size), at one thread and at each tool's fastest thread
   count, with a thread-scaling plot (small multiples, one per case) for
   APIs that take a thread count.
+  A sweep's time includes its input (`input_ms`, shown on hover); a tool
+  whose results predate that is named under the chart until it is rerun.
   Scaling numbers depend on the machine: `grid_bench.cpus` in each JSON
   records the cores the run had. Large batches (group `large`) are timed
   at one thread and every core only, 10 000-point sweeps at every core only

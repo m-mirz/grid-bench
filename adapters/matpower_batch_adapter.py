@@ -69,6 +69,12 @@ class MatpowerBatch(MatpowerAdapter):
         model.n = len(sweep["scale"])
         return model
 
+    def set_inputs(self, model, sweep):
+        """Nothing to convert: the sweep's matrices are in Octave from `load`,
+        as plain there as numpy's are here, and `gb_sweep_solve` writes each
+        row into the case struct. Getting them to Octave is the bridge, which
+        is no part of MATPOWER and not on its clock."""
+
     def solve(self, model, threads=1):
         assert threads == 1, "a loop runs on one thread"
         (line,) = self._octave().eval(f"gb_sweep_solve({model.id})")

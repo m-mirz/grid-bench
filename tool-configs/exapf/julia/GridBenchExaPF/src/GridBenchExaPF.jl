@@ -108,14 +108,33 @@ struct Batch{M <: Model, BT}
     numbers::Vector{Int}
     vm::Matrix{Float64}   # buses x scenarios, on the host, written by solve_batch!
     va::Matrix{Float64}
+    rows::Vector{Int}     # network bus of each load column, generator of each output column
+    gens::Vector{Int}
+    pload::Matrix{Float64}   # buses (generators) x scenarios, on the host: the case's values
+    qload::Matrix{Float64}   # where a sweep sets none, written by set_inputs!
+    pgen::Matrix{Float64}
 end
 
-"""Writes `values` (scenarios in rows) into rows `rows` of every block of
-device vector `x` (`n` entries per block); every other row keeps its value."""
-function set_blocks!(x::AbstractVector, n::Int, rows::AbstractVector{Int}, values::AbstractMatrix)
-    host = reshape(Array(x), n, :)
-    host[rows, :] .= permutedims(values)
-    copyto!(x, vec(host))
+"""Writes `values` (scenarios in rows) into rows `rows` of `host` (scenarios
+in columns; every other row keeps its value), and that into device vector `x`."""
+function set_blocks!(x::AbstractVector, host::Matrix{Float64}, rows::Vector{Int}, values::AbstractMatrix)
+    @assert size(values) == (size(host, 2), length(rows))
+    @inbounds for k in axes(values, 1), (j, i) in enumerate(rows)
+        host[i, k] = values[k, j]
+    end
+    copyto!(x, 1, host, 1, length(host))
+end
+
+"""The values of a sweep in place of those the blocks hold: the network
+stack's loads and dispatch, then ExaPF's own `set_params!`, which gives them
+to the Jacobian's stack."""
+function set_inputs!(b::Batch, pd::AbstractMatrix, qd::AbstractMatrix, pg::AbstractMatrix)
+    set_blocks!(b.stack.pload, b.pload, b.rows, pd)
+    set_blocks!(b.stack.qload, b.qload, b.rows, qd)
+    set_blocks!(b.stack.pgen, b.pgen, b.gens, pg)
+    ExaPF.set_params!(b.jac, b.stack)
+    sync(b.backend)
+    return nothing
 end
 
 function load_batch(path::AbstractString, backend, factorization::Type, tol::Float64, max_iterations::Int,
@@ -127,11 +146,13 @@ function load_batch(path::AbstractString, backend, factorization::Type, tol::Flo
     blk = ExaPF.BlockPolarForm(polar, k)
     stack = ExaPF.NetworkStack(blk)
     rows = [net.bus_to_indexes[Int(b)] for b in load_bus]
-    set_blocks!(stack.pload, net.nbus, rows, pd)
-    set_blocks!(stack.qload, net.nbus, rows, qd)
     gens = Int.(gen_pos)
     @assert Int.(net.generators[gens, 1]) == Int.(gen_bus)
-    set_blocks!(stack.pgen, net.ngen, gens, pg)
+    host(x, n) = Matrix{Float64}(reshape(Array(x), n, :))
+    pload, qload, pgen = host(stack.pload, net.nbus), host(stack.qload, net.nbus), host(stack.pgen, net.ngen)
+    set_blocks!(stack.pload, pload, rows, pd)
+    set_blocks!(stack.qload, qload, rows, qd)
+    set_blocks!(stack.pgen, pgen, gens, pg)
 
     powerflow = ExaPF.PowerFlowBalance(blk) ∘ ExaPF.Basis(blk)
     jac = ExaPF.BatchJacobian(blk, powerflow, ExaPF.State())
@@ -144,7 +165,8 @@ function load_batch(path::AbstractString, backend, factorization::Type, tol::Flo
     base = load(path, backend, factorization, tol, max_iterations)
     @assert Int.(base.prob.form.network.buses[:, 1]) == numbers
     return Batch(base, backend, stack, jac, linear_solver, ExaPF.NewtonRaphson(tol = tol, maxiter = max_iterations + 1),
-                 ExaPF.NLBuffer{typeof(stack.params)}(size(jac.J, 2)), numbers, zeros(net.nbus, k), zeros(net.nbus, k))
+                 ExaPF.NLBuffer{typeof(stack.params)}(size(jac.J, 2)), numbers, zeros(net.nbus, k), zeros(net.nbus, k),
+                 rows, gens, pload, qload, pgen)
 end
 
 """Copies the voltages of `stack`'s blocks from block `first` on into the
@@ -294,6 +316,7 @@ quiet() = Logging.disable_logging(Logging.Warn)
             solve!(m)
             solution(m)
             b = load_batch(path, cpu, klu, 1e-8, 30, [3], [0.9; 0.8;;], [0.3; 0.25;;], [2], [2], [0.5; 0.4;;])
+            set_inputs!(b, [0.9; 0.8;;], [0.3; 0.25;;], [0.5; 0.4;;])
             solve_batch!(b)
             batch_solution(b)
             o = load_n1(load(path, cpu, klu, 1e-8, 30), [0, 2], [1, 1], [2, 3])

@@ -117,6 +117,14 @@ function load_sweep(m::Model, bus::AbstractVector, gen::AbstractVector, pd::Abst
                  zeros(n), zeros(n))
 end
 
+"""The values of a sweep in place of those `s` holds."""
+function set_inputs!(s::Sweep, pd::AbstractMatrix, qd::AbstractMatrix, pg::AbstractMatrix)
+    s.pd .= pd
+    s.qd .= qd
+    s.pg .= pg
+    return nothing
+end
+
 """Scenario k's demand and dispatch into the analysis; k = 0: the case's own."""
 function apply!(m::Model, s::Sweep, k::Int)
     labels = collect(keys(m.system.bus.label))
@@ -315,6 +323,7 @@ quiet() = Logging.disable_logging(Logging.Warn)
                 solution(m)
                 layout(m.system)
                 s = load_sweep(m, [3], [2], reshape([0.8, 0.2], 2, 1), reshape([0.25, 0.05], 2, 1), reshape([0.4, 0.6], 2, 1))
+                set_inputs!(s, copy(s.pd), copy(s.qd), copy(s.pg))
                 solve_sweep_base!(m, s, 1e-8, 30)
                 solve_scenario!(m, s, 2, 1e-8, 30)
                 o = load_outages(m, [1])

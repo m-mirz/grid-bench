@@ -24,11 +24,11 @@ Settings:
   factorization across its scenarios, and the model keeps the workers between
   calls. Results do not depend on the thread count, which the oracle checks
   per thread count.
-- The scenarios are Python dicts, built in `load`, which `power_flows` reads
-  on every call: it has no way to be given them beforehand (the GPU's session
-  has, `set_scenarios`). That reading runs on one thread and is part of the
-  timed call, 5 to 7 % of it on 8 threads, so it limits the thread scaling of
-  a sweep.
+- The scenarios are Python dicts, the only form this commit's `power_flows`
+  takes: `set_inputs` builds them from the sweep's arrays, a name and a tuple
+  per load and scenario, and `power_flows` reads them. Both run on one thread
+  and take longer than the solve on 30 (mvlv10616#sweep-1k: 2.1 s to build,
+  0.2 s to read, 0.8 s to solve), so they limit the thread scaling of a sweep.
 - A batch with a scenario that did not converge fails, with the count.
 - The voltages come back as two float64 buffers, which numpy views without a
   copy.
@@ -41,9 +41,8 @@ from adapters.solver_adapter import MAX_ITERATIONS, TOLERANCE_PU, DidNotConverge
 from cases.registry import CASES
 
 
-def changes(case: str, model) -> list[dict]:
-    """Every scenario as gridoxide takes it; see the module docstring."""
-    sweep = scenarios(case)
+def element_ids(sweep: dict, model) -> tuple[list[str], list[str]]:
+    """The model's ids of the sweep's load and generator columns."""
     loads = [f"load {int(b)}" for b in sweep["load_bus"]]
     gens = [gen_id(int(row)) for row in sweep["gen_row"]]
     missing = [i for i in loads if i not in model.loads]
@@ -51,6 +50,12 @@ def changes(case: str, model) -> list[dict]:
     for i, bus in zip(gens, sweep["gen_bus"]):
         gen = model.generators[i]
         assert gen.node == f"bus {int(bus)}" and gen.in_service, f"{i} is not online at bus {int(bus)}"
+    return loads, gens
+
+
+def changes(ids: tuple[list[str], list[str]], sweep: dict) -> list[dict]:
+    """Every scenario as gridoxide takes it; see the module docstring."""
+    loads, gens = ids
     return [{"loads": dict(zip(loads, zip(pd, qd))), "generators": dict(zip(gens, pg))}
             for pd, qd, pg in zip(sweep["pd"].tolist(), sweep["qd"].tolist(), sweep["pg"].tolist())]
 
@@ -84,7 +89,14 @@ class GridoxideBatch(BatchAdapter):
     def load(self, case):
         import gridoxide
         model = gridoxide.Model.load(str(CASES[base_case(case)]["file"]))
-        return {"model": model, "scenarios": changes(case, model), "found": None}
+        sweep = scenarios(case)
+        held = {"model": model, "ids": element_ids(sweep, model), "found": None}
+        self.set_inputs(held, sweep)
+        return held
+
+    def set_inputs(self, model, sweep):
+        model["scenarios"] = None   # before the new ones: 10 000 scenarios are gigabytes of dicts
+        model["scenarios"] = changes(model["ids"], sweep)
 
     def solve(self, model, threads=1):
         try:

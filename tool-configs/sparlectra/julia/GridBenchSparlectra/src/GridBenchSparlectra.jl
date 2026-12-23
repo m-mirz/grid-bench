@@ -198,6 +198,14 @@ function load_sweep(m::Model, numbers::AbstractVector, dp_load::AbstractMatrix, 
                  Matrix{Float64}(dp_gen), zeros(length(m.net.nodeVec)), zeros(length(m.net.nodeVec)))
 end
 
+"""The values of a sweep in place of those `s` holds."""
+function set_inputs!(s::Sweep, dp_load::AbstractMatrix, dq_load::AbstractMatrix, dp_gen::AbstractMatrix)
+    s.dp_load .= dp_load
+    s.dq_load .= dq_load
+    s.dp_gen .= dp_gen
+    return nothing
+end
+
 """Scenario k's demand and dispatch into the prosumers; k = 0: the case's own."""
 function apply!(m::Model, s::Sweep, k::Int)
     ps = m.net.prosumpsVec
@@ -324,6 +332,7 @@ quiet() = Logging.disable_logging(Logging.Warn)
                 solve!(m, 1e-8, 30)
                 solution(m)
                 sw = load_sweep(m, [2, 3], [0.0 0.0; 1.0 -1.0], [0.0 0.0; 0.5 -0.5], [2.0 -2.0; 0.0 0.0])
+                set_inputs!(sw, copy(sw.dp_load), copy(sw.dq_load), copy(sw.dp_gen))
                 solve_sweep_base!(m, sw, 1e-8, 30)
                 solve_scenario!(m, sw, 2, 1e-8, 30)
                 solution(m)

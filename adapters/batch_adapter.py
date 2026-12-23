@@ -1,11 +1,22 @@
 """The interface every batch power-flow tool implements.
 
 A batch case (`cases.sweep`) is one network and many operating points. The
-same three calls as a power-flow adapter (`adapters.solver_adapter`): `load`
-reads the network and the scenarios (timed as `import`), `solve` solves
-every scenario in one call, on `threads` threads (timed as `solve`, once per
-thread count), `solution` returns every scenario's voltages for the oracle
-(`oracle.batch`).
+same three calls as a power-flow adapter (`adapters.solver_adapter`), and one
+more: `load` reads the network and the scenarios (timed as `import`),
+`set_inputs` gives the tool the values of a sweep, `solve` solves every
+scenario in one call, on `threads` threads, `solution` returns every
+scenario's voltages for the oracle (`oracle.batch`).
+
+Timed as `solve`, once per thread count, are `set_inputs` and `solve`
+together: a study solves one grid many times, but each sweep once, so its
+values are new on every call and getting them into the tool is part of what
+it costs. `set_inputs` starts from plain arrays (`cases.sweep`: scenarios x
+loads, scenarios x generators, MW and MVAr) and ends with whatever the tool's
+API takes: arrays in its own element order and units, a table, a list of
+dicts. What holds for every sweep of a grid belongs in `load`: the joins, the
+base values, positions. So does the adapter's care: `set_inputs` is timed, so
+it is written as a user who minds the time would, in numpy and without
+checks. Its share is recorded with every result (`input_ms`).
 
 Each scenario is the problem a power-flow adapter solves (a single slack,
 no reactive limits, no outer-loop controls, `TOLERANCE_PU`,
@@ -52,9 +63,11 @@ from abc import abstractmethod
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.sparse import csr_array
 
 from adapters.solver_adapter import SolvingAdapter, ToolAdapter
 from cases.contingency import read as read_outages
+from cases.matpower import BUS_I, PD, PG, QD, parse_m
 from cases.registry import CASES, contingency_path, sweep_path
 from cases.sweep import read
 
@@ -77,6 +90,29 @@ def thread_counts() -> tuple[int, ...]:
     """1, 2, 4, ... and every available core."""
     n = available_threads()
     return tuple(sorted({2 ** i for i in range(n.bit_length()) if 2 ** i <= n} | {n}))
+
+
+def change_joins(base: str, sweep: dict) -> dict:
+    """What `bus_changes` needs of case `base`: the buses the sweep touches
+    (`numbers`), the row of each load column among them, the sum of generator
+    columns per bus, and the case's own values of every column."""
+    mpc = parse_m(CASES[base]["file"])
+    numbers = np.union1d(sweep["load_bus"], sweep["gen_bus"])
+    row = columns(sweep["load_bus"], mpc["bus"][:, BUS_I])
+    gens = np.arange(len(sweep["gen_row"]))
+    at = csr_array((np.ones(len(gens)), (columns(sweep["gen_bus"], numbers), gens)), shape=(len(numbers), len(gens)))
+    return {"numbers": numbers, "load": columns(sweep["load_bus"], numbers), "gen_sum": at,
+            "pd": mpc["bus"][row, PD], "qd": mpc["bus"][row, QD], "pg": mpc["gen"][sweep["gen_row"], PG]}
+
+
+def bus_changes(joins: dict, sweep: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The change of every bus's demand P and Q and its generators' summed P
+    against the case, MW and MVAr, buses (`joins["numbers"]`) x scenarios, for
+    the tools whose sweep is written that way (Sienna, Sparlectra)."""
+    dp, dq = np.zeros((2, len(joins["numbers"]), len(sweep["pd"])))
+    dp[joins["load"]] = (sweep["pd"] - joins["pd"]).T
+    dq[joins["load"]] = (sweep["qd"] - joins["qd"]).T
+    return dp, dq, joins["gen_sum"] @ (sweep["pg"] - joins["pg"]).T
 
 
 def case_thread_counts(case: str, counts: tuple[int, ...]) -> tuple[int, ...]:
@@ -119,6 +155,13 @@ class BatchAdapter(SolvingAdapter):
         return ["powerflow", "ac", "batch", self.mode, self.language]
 
     threaded = True   # the batch API takes a thread count
+
+    def set_inputs(self, model, sweep: dict[str, np.ndarray]) -> None:
+        """Gives the tool the values of `sweep` (`scenarios(case)`, or one of
+        the same shape and columns) in place of those it holds; timed with the
+        solve (the module docstring). `load` ends with it. Of the batch
+        problem only: an N-1 case's outages are a list of branches."""
+        raise NotImplementedError(f"{type(self).__name__} takes no sweep")
 
     def thread_counts(self) -> tuple[int, ...]:
         return thread_counts() if self.mode == "native" and self.threaded else (1,)

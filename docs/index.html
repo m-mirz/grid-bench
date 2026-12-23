@@ -134,9 +134,9 @@ code{font-size:13px;background:var(--chip);padding:1px 5px;border-radius:4px}
 <div data-kind="opf"><p><b>AC optimal power flow</b>: MATPOWER's AC-OPF on PGLib-OPF v23.07 cases.</p>
 <dl class="facts"><dt>Start</dt><dd>Flat, where the tool lets one be set.</dd><dt>Tolerance</dt><dd>1e-6.</dd><dt>Graded</dt><dd>Feasible against the MATPOWER file, with a recomputed cost at most 0.01% above PGLib's reference.</dd></dl>
 <details><summary>Full method</summary><p><b>AC optimal power flow</b>: MATPOWER's AC-OPF on PGLib-OPF v23.07 cases (polynomial cost; power-flow equations; voltage, generator, branch MVA and angle-difference limits), flat start, tolerance 1e-6. The oracle checks the solution's feasibility against the MATPOWER file and recomputes its cost, accepted at most 0.01% above PGLib's published reference (a local optimum given to five digits).</p></details></div>
-<div data-kind="batch"><p><b>AC batch power flow</b>: each case with 100 operating points, solved in one timed call with the base case. Times are per scenario.</p>
-<dl class="facts"><dt>Start</dt><dd>Base case flat, then each scenario from the tool's base-case solution (power-grid-model: flat).</dd><dt>Tolerance</dt><dd>1e-8 p.u.</dd><dt>Threads</dt><dd>1, 2, 4, … up to every core with a batch API; a loop on one thread without one.</dd><dt>Graded</dt><dd>Every scenario of every thread count, by the residual with that scenario's demand.</dd></dl>
-<details><summary>Full method</summary><p><b>AC batch power flow</b>: each case with 100 operating points (every bus's demand along a daily curve between 60% and 100% of the case, 5% noise per bus, generators redispatched in proportion), all solved in one timed call with the base case: the base case from a flat start, then each scenario the problem of the AC power flow tab, started from the tool's own base-case solution, as a sweep from a solved base case is run (power-grid-model takes no start voltages and starts flat). Tools with a batch API run it at 1, 2, 4, … threads, up to every core available; a tool without one runs a loop of its single solve, on one thread. Times are per scenario. The oracle grades every scenario of every thread count. The GPU tools, and the CPU tools chosen to compare with them, also run 1,000 and 10,000 operating points on the larger cases, since 100 leave a GPU mostly idle; CPU tools run the 1,000, and the full N-1 cases, at one thread and at every core only, and the 10,000 at every core only, since at one thread their time per scenario is that of the 1,000.</p></details></div>
+<div data-kind="batch"><p><b>AC batch power flow</b>: each case with 100 operating points, given to the tool and solved in one timed call with the base case. Times are per scenario.</p>
+<dl class="facts"><dt>Start</dt><dd>Base case flat, then each scenario from the tool's base-case solution (power-grid-model: flat).</dd><dt>Tolerance</dt><dd>1e-8 p.u.</dd><dt>Input</dt><dd>Timed: from plain arrays of demand and generation to what the tool's API takes.</dd><dt>Threads</dt><dd>1, 2, 4, … up to every core with a batch API; a loop on one thread without one.</dd><dt>Graded</dt><dd>Every scenario of every thread count, by the residual with that scenario's demand.</dd></dl>
+<details><summary>Full method</summary><p><b>AC batch power flow</b>: each case with 100 operating points (every bus's demand along a daily curve between 60% and 100% of the case, 5% noise per bus, generators redispatched in proportion), all solved in one timed call with the base case: the base case from a flat start, then each scenario the problem of the AC power flow tab, started from the tool's own base-case solution, as a sweep from a solved base case is run (power-grid-model takes no start voltages and starts flat). The call starts from plain arrays of the sweep's demand and generation, since a study's values are new on every sweep: turning them into what the tool's API takes is timed with the solve (hover for its share), while reading the grid and matching the arrays' columns to its elements, done once per grid, is not. Tools with a batch API run it at 1, 2, 4, … threads, up to every core available; a tool without one runs a loop of its single solve, on one thread. Times are per scenario. The oracle grades every scenario of every thread count. The GPU tools, and the CPU tools chosen to compare with them, also run 1,000 and 10,000 operating points on the larger cases, since 100 leave a GPU mostly idle; CPU tools run the 1,000, and the full N-1 cases, at one thread and at every core only, and the 10,000 at every core only, since at one thread their time per scenario is that of the 1,000.</p></details></div>
 <div data-kind="n1"><p><b>AC N-1 contingencies</b>: each transmission case with 200 single-branch outages that keep the grid connected, solved in one timed call with the base case. Times are per outage.</p>
 <dl class="facts"><dt>Start</dt><dd>Base case flat, then each outage from the tool's base-case solution (power-grid-model: flat).</dd><dt>Tolerance</dt><dd>1e-8 p.u.</dd><dt>Threads</dt><dd>1, 2, 4, … where the contingency API takes a thread count.</dd><dt>Graded</dt><dd>Every outage of every thread count, by the residual with that branch out.</dd></dl>
 <details><summary>Full method</summary><p><b>AC N-1 contingencies</b>: each transmission case with 200 single-branch outages that keep the grid connected (all 19 of case14), solved in one timed call with the base case, each outage started from the tool's own base-case solution (power-grid-model takes no start voltages and starts flat). Contingency APIs that take a thread count run at 1, 2, 4, … threads. Times are per outage. The oracle grades every outage of every thread count against the case with that branch out. The GPU tools, and the CPU tools chosen to compare with them, also run every outage that keeps the grid connected and converges (input "all outages", up to 14,384 on case9241pegase).</p></details></div>
@@ -198,6 +198,8 @@ const onWhat = (t, r) => t.gpu ? `on ${t.gpu}` : `on ${r.threads} thread${r.thre
 const skipped = (t, c) => D.cases[c].groups.includes("large")
   && !D.rows.some(r => r.tool === t && r.case === c) && !D.failures.some(f => f.tool === t && f.case === c);
 const ms = r => r.scenarios ? r.median / r.scenarios : r.median;   // batch: per scenario
+// Batch power flow: the part of a call that gave the tool the sweep's values.
+const inputShare = r => r.input_ms === undefined ? "" : `, of it input ${fmt(r.input_ms)} ms`;
 const fail = (t, c, op) => D.failures.find(f => f.tool === t && f.case === c && f.operation === op);
 const casesOf = g => Object.keys(D.cases).filter(c => D.cases[c].grid === g).sort((a, b) => D.cases[a].order - D.cases[b].order);
 const inputsOf = g => [...new Set(casesOf(g).map(c => D.cases[c].input))];
@@ -258,8 +260,13 @@ function chartMissing() {
     const gone = mine.filter(c => { const r = rec(t.name, c); return !r || val(r) === undefined; });
     if (gone.length) missing.push(`${t.display} (${gone.length} of ${mine.length})`);
   }
-  $("#chart-missing").hidden = !missing.length;
-  $("#chart-missing").textContent = `Missing points, cases with no result: ${missing.join(", ")}. See Failures below.`;
+  // Results from before sweeps' input was timed, until every tool is rerun.
+  const older = D.kind !== "batch" || state.op !== "solve" ? [] : D.tools.filter(shown).filter(t =>
+    cases.some(c => { const r = rec(t.name, c); return r && r.input_ms === undefined; })).map(t => t.display);
+  const notes = [missing.length && `Missing points, cases with no result: ${missing.join(", ")}. See Failures below.`,
+    older.length && `Measured before input was timed, so without it: ${older.join(", ")}.`].filter(Boolean);
+  $("#chart-missing").hidden = !notes.length;
+  $("#chart-missing").textContent = notes.join(" ");
 }
 
 function chart() {
@@ -305,7 +312,7 @@ function chart() {
     const what = state.op === "memory"
       ? cim() ? `${MEM_NAME[state.memop]}: +${memAdded(r).toFixed(1)} MB peak over a ${Math.round(r.rss_baseline_mb)} MB baseline`
       : `+${memAdded(r).toFixed(1)} MB peak over a ${Math.round(r.rss_baseline_mb)} MB baseline (import peak +${(r.rss_import_mb - r.rss_baseline_mb).toFixed(1)} MB)${memOn(t, r)}`
-      : r.scenarios ? `${fmt(ms(r))} ms per scenario ${onWhat(t, r)} (batch of ${r.scenarios}: median ${fmt(r.median)} ms, ${r.rounds} rounds)`
+      : r.scenarios ? `${fmt(ms(r))} ms per scenario ${onWhat(t, r)} (batch of ${r.scenarios}: median ${fmt(r.median)} ms${inputShare(r)}, ${r.rounds} rounds)`
       : `median ${fmt(r.median)} ms (min ${fmt(r.min)}, ${r.rounds} rounds)${r.iterations ? ` · ${r.iterations} iterations` : ""}`;
     tip.innerHTML = `<b>${esc(t.display)} · ${esc(p.c)}</b><span>${p.x.toLocaleString()} ${D.cases[p.c].graded ? "buses" : "nodes"} · ${what}<br>${state.op === "memory" ? "" : acc}</span>`;
     tip.hidden = false; tip.style.left = Math.min(e.clientX + 14, innerWidth - 330) + "px"; tip.style.top = (e.clientY + 14) + "px"; };
@@ -355,7 +362,7 @@ function tables() {
     : state.op === "solve" && dcKind()
     ? (D.kind === "dcn1" ? "Time per outage: the median time of one call that solves the base case and every outage, divided by the number of outages. ✓: every outage's angles balance MATPOWER's DC model with that branch out (|Bθ − P| at every bus) and its flows equal that model's own solution on every branch, to 1e-3 MW. ✗: at least one does not; hover for how many. @n: the thread count. ·: not run, the large cases are opt-in. Bold: the fastest ✓ in the row." : "✓: the angles balance MATPOWER's DC model (|Bθ − P| at every bus) and the flows equal that model's own solution on every branch, to 1e-3 MW (oracle, independent of every tool). ✗: a model difference; hover the cell for where. Bold: the fastest ✓ in the row.")
     : state.op === "solve" && batch()
-    ? (D.kind === "n1" ? "Time per outage: the median time of one call that solves the base case and every outage, divided by the number of outages. ✓: every outage's solution satisfies the case with that branch out of service (tier 1 per outage). ✗: at least one does not; hover for how many. @n: the thread count. ·: not run, the large cases are opt-in. Bold: the fastest ✓ in the row." : "Time per scenario: the median time of one call that solves the base case and every scenario, divided by the number of scenarios. ✓: every scenario's solution satisfies the case with that scenario's demand (tier 1 per scenario). ✗: at least one does not; hover for how many. @n: the thread count. ·: not run, the large cases are opt-in. Bold: the fastest ✓ in the row.")
+    ? (D.kind === "n1" ? "Time per outage: the median time of one call that solves the base case and every outage, divided by the number of outages. ✓: every outage's solution satisfies the case with that branch out of service (tier 1 per outage). ✗: at least one does not; hover for how many. @n: the thread count. ·: not run, the large cases are opt-in. Bold: the fastest ✓ in the row." : "Time per scenario: the median time of one call that solves the base case and every scenario, divided by the number of scenarios; giving the tool the scenarios is part of the call (hover for its share). ✓: every scenario's solution satisfies the case with that scenario's demand (tier 1 per scenario). ✗: at least one does not; hover for how many. @n: the thread count. ·: not run, the large cases are opt-in. Bold: the fastest ✓ in the row.")
     : state.op === "solve" && se()
     ? "✓: the estimate is the weighted least-squares optimum of its measurement set (oracle, independent of every tool). ✗: it is not; hover the cell for how far off. Bold: the fastest ✓ in the row."
     : state.op === "solve"
@@ -380,7 +387,7 @@ function tables() {
         h += mb === undefined ? `<td class="na" data-v="1e97">—</td>` : `<td data-v="${mb}" title="${esc(`peak over a ${Math.round(r.rss_baseline_mb)} MB baseline after importing the tool${memOn(t, r)}`)}">${mb.toFixed(mb < 10 ? 1 : 0)}${batch() && r.rss_solve_threads > 1 ? ` <span class="meta">@${r.rss_solve_threads}</span>` : ""}</td>`;
         continue;
       }
-      let cls = "", title = r.scenarios ? `batch of ${r.scenarios} ${onWhat(t, r)}: median ${fmt(r.median)} ms, ${r.rounds} rounds` : `${r.rounds} rounds, min ${fmt(r.min)} ms`;
+      let cls = "", title = r.scenarios ? `batch of ${r.scenarios} ${onWhat(t, r)}: median ${fmt(r.median)} ms${inputShare(r)}, ${r.rounds} rounds` : `${r.rounds} rounds, min ${fmt(r.min)} ms`;
       if (r.op === "solve" && r.oracle_ok !== undefined) { cls = r.oracle_ok ? (t.name === b ? "ok best" : "ok") : "bad";
         if (!r.oracle_ok || se()) title += ` · ${verdict(r)}`; }
       if (r.violations !== undefined) title += ` · ${r.violations.toLocaleString()} found (${Object.entries(r.by_severity).map(([k, v]) => `${v.toLocaleString()} ${k}`).join(", ")})`;

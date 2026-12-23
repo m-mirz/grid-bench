@@ -180,7 +180,12 @@ time series or a Monte-Carlo study, and how that scales with threads. Each
 (`cases/sweep.py`): every bus's demand along a daily curve between 60 % and
 100 % of the case with 5 % noise per bus, generators redispatched in
 proportion. Every tool solves the base case from a flat start and then
-every scenario, the power-flow problem above, in one timed call. Each
+every scenario, the power-flow problem above, in one timed call. That call
+starts from plain arrays of the sweep's demand and generation, because a
+study's values are new on every sweep: turning them into what the tool's API
+takes (its own element order and units, a table, a list of dicts) is timed
+too, and recorded separately (`input_ms`). Reading the grid and matching the
+arrays' columns to its elements, once per grid, is not. Each
 scenario starts from the tool's own base-case solution, as a sweep from a
 solved base case is run (and as N-1 starts its outages); never from another
 scenario's result, so scenarios stay independent. Tools run:

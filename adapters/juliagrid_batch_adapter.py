@@ -43,7 +43,13 @@ class JuliagridBatch(LoopBatchAdapter):
         jl = _gb().load_sweep(model["jl"], [index[int(b)] for b in sweep["load_bus"]],
                               [int(r) + 1 for r in sweep["gen_row"]],
                               sweep["pd"] / base_mva, sweep["qd"] / base_mva, sweep["pg"] / base_mva)
-        return {"single": model, "sweep": sweep, "jl": jl, "bus_ids": model["bus_ids"]}
+        return {"single": model, "sweep": sweep, "jl": jl, "base_mva": base_mva, "bus_ids": model["bus_ids"]}
+
+    def set_inputs(self, model, sweep):
+        """p.u., into the matrices `solve_scenario!` writes each scenario from."""
+        base_mva = model["base_mva"]
+        _gb().set_inputs_b(model["jl"], sweep["pd"] / base_mva, sweep["qd"] / base_mva, sweep["pg"] / base_mva)
+        model["sweep"] = sweep
 
     def solve_base(self, model):
         if _gb().solve_sweep_base_b(model["single"]["jl"], model["jl"], TOLERANCE_PU, MAX_ITERATIONS) < 0:

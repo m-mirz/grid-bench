@@ -81,6 +81,11 @@ class PypowsyblBatch(LoopBatchAdapter):
                 "base_p0": loads["p0"].to_numpy().copy(), "base_q0": loads["q0"].to_numpy().copy(),
                 "base_pg": gens.loc[gen_ids, "target_p"].to_numpy().copy(), "from_base": from_base}
 
+    def set_inputs(self, model, sweep):
+        """Nothing to convert: `solve_scenario` hands each scenario's row of
+        the plain arrays to `update_loads` and `update_generators`."""
+        model["sweep"] = sweep
+
     def solve_base(self, model):
         net = model["single"]["network"]
         net.update_loads(id=model["load_ids"], p0=model["base_p0"], q0=model["base_q0"])

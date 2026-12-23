@@ -9,7 +9,7 @@ voltage at construction and starts each scenario there
 Input and joins: lightsim2grid's (`adapters/lightsim2grid_batch_adapter.py`,
 `injections`): the same grid from `init_from_matpower`, the scenarios'
 generator P and load P/Q per element, which gpusim2grid assembles into bus
-injections itself (`set_injections_from_elements`, in `load`). Bus ids:
+injections itself (`set_injections_from_elements`, in `set_inputs`). Bus ids:
 the power-flow adapter's (AC-solver numbering, asserted).
 
 Settings:
@@ -99,9 +99,9 @@ CUDA 13.3 now).
 """
 import numpy as np
 
-from adapters.batch_adapter import BatchAdapter, BatchSolution, base_case
+from adapters.batch_adapter import BatchAdapter, BatchSolution, base_case, scenarios
 from adapters.gpusim2grid_adapter import Gpusim2gridAdapter, bus_ids, solved_grid
-from adapters.lightsim2grid_batch_adapter import injections
+from adapters.lightsim2grid_batch_adapter import injection_joins, injections
 from adapters.solver_adapter import MAX_ITERATIONS, TOLERANCE_PU, DidNotConverge
 
 NB_ITER = 4
@@ -127,10 +127,16 @@ class Gpusim2gridBatch(BatchAdapter):
         from gpusim2grid import InjectionSweepGPU
         base = base_case(case)
         grid, v_flat = solved_grid(base)
-        gen_p, load_p, load_q, _ = injections(case, grid)
-        sweep = InjectionSweepGPU(grid, nb_iter=NB_ITER, max_iter_base=MAX_ITERATIONS, tol_base=TOLERANCE_PU)
-        sweep.set_injections_from_elements(load_p, load_q, gen_p)
-        return {"grid": grid, "sweep": sweep, "v_flat": v_flat, "n": len(gen_p), "ids": bus_ids(base, grid), "v": None}
+        joins, _ = injection_joins(case, grid)
+        session = InjectionSweepGPU(grid, nb_iter=NB_ITER, max_iter_base=MAX_ITERATIONS, tol_base=TOLERANCE_PU)
+        model = {"grid": grid, "sweep": session, "v_flat": v_flat, "joins": joins, "ids": bus_ids(base, grid), "v": None}
+        self.set_inputs(model, scenarios(case))
+        return model
+
+    def set_inputs(self, model, sweep):
+        gen_p, load_p, load_q = injections(model["joins"], sweep)
+        model["sweep"].set_injections_from_elements(load_p, load_q, gen_p)
+        model["n"] = len(gen_p)
 
     def solve(self, model, threads=1):
         assert threads == 1, "one GPU: threads are not a setting"

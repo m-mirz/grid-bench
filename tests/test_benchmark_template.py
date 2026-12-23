@@ -55,11 +55,37 @@ class Stub:
         if self.fail:
             raise RuntimeError("no convergence")
 
+    def set_inputs(self, model, sweep):
+        pass
+
     def solution(self, model, case):
         return SimpleNamespace(bus_ids=[], vm=None, va_deg=None)
 
     def step_counts(self, model):
         return {}
+
+
+def test_a_batch_round_gives_the_tool_its_sweep_first(benchmark, monkeypatch):
+    """Every round, the warm-up's too, sets the sweep's values before it
+    solves; the record holds both, and the input's share of it."""
+    clock, stub, calls = SimpleNamespace(now=0.0), Stub(), []
+
+    def step(name, seconds):
+        calls.append(name)
+        clock.now += seconds
+
+    stub.clock = lambda: clock.now
+    stub.set_inputs = lambda model, sweep: step("input", 1.0)
+    stub.solve = lambda model, threads: step("solve", 3.0)
+    monkeypatch.setattr(template, "get", lambda tool, problem: stub)
+    monkeypatch.setattr(template, "scenarios", lambda case: {})
+    monkeypatch.setattr(template, "evaluate_batch", lambda *a: {})
+    tests = {"create_benchmarks": template.create_benchmarks}
+    exec("create_benchmarks('stub', 'batch')", tests)
+    tests["test_solve"](benchmark, "case14#sweep", 1)
+    assert calls == ["input", "solve"] * (template.MAX_ROUNDS + 1)
+    assert set(benchmark.stats.stats.data) == {4.0}
+    assert benchmark.extra_info["input_ms"] == 1e3
 
 
 def test_thread_counts_share_a_model_but_not_after_a_failure(monkeypatch):
@@ -71,7 +97,8 @@ def test_thread_counts_share_a_model_but_not_after_a_failure(monkeypatch):
     exec("create_benchmarks('stub', 'batch')", tests)   # it writes its tests into its caller's globals
 
     def solve(case, threads):
-        tests["test_solve"](SimpleNamespace(extra_info={}), case, threads)
+        stats = SimpleNamespace(stats=SimpleNamespace(rounds=1))
+        tests["test_solve"](SimpleNamespace(extra_info={}, stats=stats, _timer=lambda: 0.0), case, threads)
 
     solve("case14#sweep", 1)
     solve("case14#sweep", 2)

@@ -50,7 +50,10 @@ process: the records hold the time measured inside the tool.
 
 Batch power flow and N-1 (`"batch"`, `"n1"`, `adapters.batch_adapter`): `test_solve` is
 also parametrized by `threads`, the adapter's `thread_counts()`. A round is
-one call that solves every scenario of the sweep, timed the same way; every
+one call that solves every scenario of the sweep, timed the same way; for
+batch power flow it first gives the tool the sweep's values from plain arrays
+(`BatchAdapter.set_inputs`), as every new sweep needs, and the median time of
+that part over the rounds is recorded as `input_ms`. Every
 thread count's solution is graded, scenario by scenario
 (`oracle.evaluate.evaluate_batch`), since a race between threads would show
 only there. The thread counts of a case share one model, as the rounds do:
@@ -94,12 +97,14 @@ import json
 import math
 import os
 import shutil
+import statistics
 import time
 from pathlib import Path
 
 import pytest
 
 from adapters import get, memory
+from adapters.batch_adapter import scenarios
 from adapters.solver_adapter import NotRun
 from cases.registry import CASES
 from oracle.evaluate import evaluate, evaluate_batch, evaluate_dc
@@ -216,7 +221,19 @@ def create_benchmarks(tool: str, problem: str = "pf") -> None:
         if model is None:
             held_model.clear()                    # before the load: never two models at once
             model = adapter.load(case)
-        _time_warm(benchmark, lambda: adapter.solve(model, threads))
+        if problem != "batch":
+            _time_warm(benchmark, lambda: adapter.solve(model, threads))
+            return model
+        sweep, inputs = scenarios(case), []
+
+        def solve_new_sweep() -> None:
+            start = benchmark._timer()  # noqa: SLF001
+            adapter.set_inputs(model, sweep)
+            inputs.append(benchmark._timer() - start)  # noqa: SLF001
+            adapter.solve(model, threads)
+
+        _time_warm(benchmark, solve_new_sweep)
+        benchmark.extra_info["input_ms"] = statistics.median(inputs[-benchmark.stats.stats.rounds:]) * 1e3   # the rounds kept
         return model
 
     def test_solve_batch(benchmark, case, threads):
