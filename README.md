@@ -18,7 +18,8 @@ v1 covers AC power flow in sixteen tool setups:
 [ExaPF.jl](https://github.com/exanauts/ExaPF.jl) (GPU-oriented: on its CPU backend, and on
 an NVIDIA GPU as `exapf_gpu`),
 [gpusim2grid](https://github.com/Grid2op/gpusim2grid) (lightsim2grid's GPU companion, CUDA and cuDSS),
-[Sparlectra.jl](https://github.com/Welthulk/Sparlectra.jl),
+[Sparlectra.jl](https://github.com/Welthulk/Sparlectra.jl) (on the CPU, and on an NVIDIA GPU as
+`sparlectra_gpu`),
 [JuliaGrid.jl](https://github.com/mcosovic/JuliaGrid.jl),
 [rustpower](https://github.com/chengts95/rustpower) (Rust, KLU),
 [MATPOWER](https://matpower.org) on GNU Octave, and power-grid-model on CGMES
@@ -59,8 +60,8 @@ is traced to its cause in the tool's adapter docstring (`adapters/`).
     a zero cost appended where a case has none.
 - **Read as CGMES, some of those problems disappear.** pypowsybl solves every
   cimoxide-converted case exactly, including the three its MATPOWER importer gets
-  wrong. The CGMES importers have their own losses: pandapower drops the
-  sign of negative reactances, VeraGrid drops phase shifts.
+  wrong. The CGMES importers have their own losses: pandapower dropped the
+  sign of negative reactances in 3.3.3 (3.5.6 reads none of these files), VeraGrid drops phase shifts.
 - **power-grid-model's** experimental voltage regulation either diverges or
   holds the slack off its setpoint, on every MATPOWER case.
 - **Sparlectra.jl's model is exact** (every MATPOWER case it converges on passes).
@@ -118,11 +119,14 @@ docstring justifies each setting and what it deliberately does not do:
 - **Solve (the headline):** one persistent model per tool and case, one
   untimed warm-up solve (JIT, first symbolic factorization), then repeated
   solves until 2 s are filled; the median is reported.
-- **Import:** file to model, median of 3 cold loads after one warm-up load.
+- **Import:** file to model, median of 3 cold loads after one warm-up load
+  (one load where that took over 5 s).
   Input conversion the benchmark does itself (`cases/prep.py`) is never
   timed.
 - **Memory:** peak RSS of a freshly spawned process after loading and
-  solving, minus the peak after merely importing the tool.
+  solving, minus the peak after merely importing the tool. For batch power
+  flow and N-1 that solve is on every core where the tool takes a thread
+  count, so it includes what each thread keeps.
 - **Failures are results:** non-convergence, importer crashes and timeouts
   are recorded with the tool's real exception.
 - **Isolation:** one container per tool, no network, run one at a time.
@@ -157,7 +161,7 @@ AC optimal power flow for MATPOWER (MIPS), pandapower (PIPS), VeraGrid
 ExaModelsPower.jl (MadNLP with MUMPS, on its CPU backend; on a GPU, with
 MadNLPGPU and cuDSS), on
 PGLib-OPF v23.07: typical conditions
-from 14 to 2,869 buses (case9241 in the `large` group, runnable by name), and the congested (`__api`) and small
+from 14 to 2,869 buses (9,241, 19,402 and 78,484 in the `large` group), and the congested (`__api`) and small
 angle-difference (`__sad`) variants of case14, case118 and case300. Every
 tool solves MATPOWER's AC-OPF (polynomial cost; voltage, generator, branch
 MVA and angle-difference limits) from a flat start. The oracle
@@ -177,21 +181,28 @@ time series or a Monte-Carlo study, and how that scales with threads. Each
 (`cases/sweep.py`): every bus's demand along a daily curve between 60 % and
 100 % of the case with 5 % noise per bus, generators redispatched in
 proportion. Every tool solves the base case from a flat start and then
-every scenario, the power-flow problem above, in one timed call. Each
+every scenario, the power-flow problem above, in one timed call. That call
+starts from plain arrays of the sweep's demand and generation, because a
+study's values are new on every sweep: turning them into what the tool's API
+takes (its own element order and units, a table, a list of dicts) is timed
+too, and recorded separately (`input_ms`). Reading the grid and matching the
+arrays' columns to its elements, once per grid, is not. Each
 scenario starts from the tool's own base-case solution, as a sweep from a
 solved base case is run (and as N-1 starts its outages); never from another
 scenario's result, so scenarios stay independent. Tools run:
 
 - through its own batch API, at 1, 2, 4, … threads up to every core the
   run has: power-grid-model (`calculate_power_flow` with update data), p3s
-  (`solve_batch`, OpenMP), lightsim2grid (`InjectionSweepCPP`);
+  (`solve_batch`, OpenMP), lightsim2grid (`InjectionSweepCPP`), Sparlectra.jl
+  (`runInjectionBatch`, worker processes from 1000 buses, also on a GPU as
+  `sparlectra_gpu`);
 - through its own batch API on one thread: PyPSA (snapshots), VeraGrid
   (time-series driver), Sienna (PowerFlows' time steps), ExaPF.jl
   (`BlockPolarForm`, one block-diagonal Newton system, CPU backend, and on
   a GPU as `exapf_gpu`, where the blocks run in parallel), and on a GPU
   gpusim2grid (`InjectionSweepGPU`, a fixed 4 Newton steps per scenario);
 - as a loop of its single solve, where it has no batch power flow:
-  pandapower, pypowsybl, Sparlectra.jl, JuliaGrid.jl, MATPOWER.
+  pandapower, pypowsybl, JuliaGrid.jl, MATPOWER.
 
 power-grid-model takes no start voltages, so its scenarios start flat.
 The oracle (`oracle/batch.py`) grades every scenario of every thread count
@@ -250,8 +261,8 @@ An outage may be solved anew or from the base case's sensitivities
 (LODF, PTDF): both are exact in DC.
 
 - MATPOWER: `rundcpf`, and a loop of it for N-1 (the reference).
-- lightsim2grid: `dc_pf`, and `ContingencyAnalysisCPP` on its DC algorithm.
-  The latter runs on one thread, because it crashes on more in 1.1.0.
+- lightsim2grid: `dc_pf`, and `ContingencyAnalysisCPP` on its DC algorithm,
+  threaded.
 - lightsim2grid (LODF): its sensitivity path (`get_lodf`), the same method
   as ToOp, on one CPU core (it has no thread setting). Exact on every DC N-1
   case, full ones included; `get_lodf` builds the whole branch × branch
@@ -297,8 +308,13 @@ Chosen for what they exercise, not just their size (`cases/registry.py`):
 | group | cases | purpose |
 |---|---|---|
 | smoke | case14, case33bw, CGMES PowerFlow | pipeline check; timing is call overhead |
-| scaling | case118, case300, PEGASE 1354 / 2869 / 9241, generated MV/LV grids mvlv1004 / 10616 / 29840, CGMES SmallGrid / Svedala / RealGrid | the timing headline |
+| scaling | case118, case300, PEGASE 1354 / 2869 / 9241, GO Competition 19402 (power flow and DC), generated MV/LV grids mvlv1004 / 10616 / 29840, CGMES Svedala / RealGrid | the timing headline |
 | feature | case300, case3120sp, feeders case4_dist / case18 / case33bw, CGMES MicroGrid-BE / MiniGrid | the accuracy headline: line charging, negative reactances, PV buses without generators, offline equipment; radial feeders with high R/X and heavy loading |
+
+Each step of a timing series is at least twice the size of the one before.
+A second case of about the same size stays only where it shows a modelling
+difference of its own, and only for that problem: case3120sp, the size of
+case2869pegase, is run for AC power flow alone.
 
 case1888rte, case2848rte and case6495rte are in no group: no tool tested
 solves them from a flat start (they diverge, or reach a low-voltage root
@@ -325,7 +341,7 @@ output is graded but not solved by default.
 
 | tool | MATPOWER input | CGMES input | solver |
 |---|---|---|---|
-| pandapower | `from_mpc` (.mat) | `from_cim` | `runpp`, NR, numba |
+| pandapower | `from_mpc` (.mat) | `from_cim` (3.5.6 fails on files with lines; fixed upstream, not released yet) | `runpp`, NR, numba |
 | pandapower (p3s) | `from_mpc` (.mat) | `from_cim` (no slack for p3s: it reads only `ext_grid`) | `NewtonPowerflowCpp` (nr_klu, KLU), its own Ybus |
 | lightsim2grid | `init_from_matpower` (.mat) | — | `NRSing_KLU` (single-slack NR, KLU), built from its sdist with p3s's flags |
 | PyPSA | `import_from_pypower_ppc`, transformers as pi-model | — | `pf()` |
@@ -336,7 +352,8 @@ output is graded but not solved by default.
 | ExaPF.jl | `PowerFlowProblem` (.m) via juliacall, CPU backend | — | polar NR, AD Jacobian (KLU) |
 | ExaPF.jl (GPU) | the same, CUDA backend | — | polar NR, AD Jacobian (cuDSS) |
 | gpusim2grid | lightsim2grid's `init_from_matpower` (.mat) | — | NR on CUDA (cuDSS); batch and N-1 a fixed 4 steps |
-| Sparlectra.jl | `createNetFromMatPowerFile` (.m) via juliacall | `importCGMES` (zip) | rectangular NR (UMFPACK) |
+| Sparlectra.jl | `createNetFromMatPowerFile` (.m) via juliacall | `importCGMES` (zip) | rectangular NR (KLU or UMFPACK) |
+| Sparlectra.jl (GPU) | the same | the same | rectangular NR, only the linear systems on the GPU (cuDSS); the batch wholly |
 | JuliaGrid.jl | `powerSystem` (.m, comments dropped) via juliacall | — | polar NR (KLU) |
 | rustpower | `from_mpc` (.mat) via `PowerGrid.from_pandapower`, buses renumbered 0..n-1 | — | NR (KLU), its own Ybus; drops pandapower's `impedance` branches |
 | MATPOWER | `loadcase` (.m), in GNU Octave | — | `runpf`, NR (UMFPACK) |
@@ -357,24 +374,25 @@ git clone --recurse-submodules https://github.com/m-mirz/grid-bench && cd grid-b
 docker/build.sh                                  # base, harness and tool images
 docker/run_benchmark.sh                          # everything: prep, oracle tests, tools, reports
 docker/run_single.sh pypowsybl --cases case300   # one tool, some cases
+docker/run_single.sh pgm --problems pf,batch     # one tool, some problems
 ```
 
 Without containers, `./setup.sh` (needs [uv](https://docs.astral.sh/uv/)) sets up
 the oracle and case preparation for development; the tools run only in their images.
 
-`exapf_gpu` (ExaPF.jl on CUDA) and `gpusim2grid` need an NVIDIA GPU and the
+`exapf_gpu` (ExaPF.jl on CUDA), `sparlectra_gpu` and `gpusim2grid` need an NVIDIA GPU and the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/)
 to run, not to build; a default sweep leaves them out where `nvidia-smi` fails.
 `GRID_BENCH_GPU=<n>` picks the device (default 0). Their results go to
 `results-docker/gpu/`, and the site shows them with the CPU tools, each solver
-on the hardware it would be run on, with both machines named:
-`GRID_BENCH_RESULTS=gpu docker/run_single.sh exapf_gpu --groups smoke,scaling,feature,large`,
-likewise `gpusim2grid`. A CPU baseline run there (`lightsim2grid`) shows what
-the machines change and is not published. The `large` group
+on the hardware it would be run on, with both machines named. A CPU baseline
+run there (`GRID_BENCH_RESULTS=gpu docker/run_single.sh lightsim2grid`) shows
+what the machines change and is not published. The `large` group
 adds batches sized for a GPU (1 000 and 10 000 operating points, every outage of the
-N-1 cases), which a default run neither prepares nor runs: 100 scenarios
-or 200 outages leave a GPU mostly idle. Pass the default groups with it, since
-each run rewrites the tool's JSON.
+N-1 cases) and larger OPF cases: 100 scenarios or 200 outages leave a GPU
+mostly idle. Only the tools that name them in
+`tool-configs/<tool>/large-problems` run them. With `--groups large`, pass the
+default groups too, since each run rewrites the tool's JSON.
 
 Published numbers in `results-docker/` come from otherwise idle machines, one
 for the CPU tools and one for the GPU tools (the report stops if either set

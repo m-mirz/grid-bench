@@ -8,3 +8,7 @@ _jl.seval("using GridBenchSparlectra")
 GB = _jl.GridBenchSparlectra
 GB.quiet()
 JULIA_VERSION = str(_jl.VERSION)
+
+
+def versions() -> dict[str, str]:
+    return {k: str(v) for k, v in GB.versions().items()} | {"julia": JULIA_VERSION}

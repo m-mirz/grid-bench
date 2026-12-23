@@ -1,9 +1,9 @@
 # The gridoxide image: the shared base plus gridoxide compiled from source
-# with its SuiteSparse KLU backend. Built by docker/build.sh in place of
+# with its SuiteSparse KLU backend as an option. Built by docker/build.sh in place of
 # docker/tool.dockerfile.
 #
 # The source is a named build context, `gridoxide`: the source tree of the
-# pinned release (v0.4.0), or of a local commit under test, which
+# pinned commit, or of a local commit under test, which
 # docker/build.sh puts there (see there). Its commit is recorded in the image
 # (GRIDOXIDE_COMMIT) and with every result (adapters/gridoxide_adapter.py).
 #
@@ -41,8 +41,9 @@ ENV PATH="/env/.venv/bin:${PATH}"
 # gridoxide's release profile (opt-level 3), with:
 # - `python`: the bindings, which include the MATPOWER reader;
 # - `klu`: SuiteSparse KLU, vendored in the source tree and compiled by the
-#   `cc` crate at the same opt-level. lightsim2grid and p3s factor with KLU
-#   too, so the columns differ by their code, not their sparse solver.
+#   `cc` crate at the same opt-level, for a comparison run with
+#   GRIDOXIDE_BACKEND=klu. The benchmarks run gridoxide's Rust port of it,
+#   which every build has (adapters/gridoxide_adapter.py).
 # - `opf-ipopt`: the AC-OPF's IPOPT backend, linked against /opt/ipopt,
 #   which the runtime image copies; so the wheel is not repaired
 #   (`--auditwheel skip`) and is only for this image.
@@ -63,7 +64,7 @@ COPY tool-configs/gridoxide/pyproject.toml tool-configs/gridoxide/uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --python 3.13.14
 RUN --mount=type=bind,from=build,source=/wheels,target=/wheels \
     uv pip install --python /env/.venv/bin/python --no-deps /wheels/gridoxide-*.whl \
-    && /env/.venv/bin/python -c "import gridoxide; gridoxide.PowerFlowModel.from_matpower; gridoxide.OptimalPowerFlowModel"
+    && /env/.venv/bin/python -c "import gridoxide; gridoxide.Model.load; gridoxide.OptimalPowerFlowModel"
 ENV PATH="/env/.venv/bin:${PATH}" \
     GRID_BENCH_IMAGE=grid-bench/gridoxide \
     GRIDOXIDE_COMMIT=${GRIDOXIDE_COMMIT}

@@ -3,7 +3,7 @@
 # uniform batch). Built by docker/build.sh in place of docker/tool.dockerfile.
 #
 # gridoxide comes from the `gridoxide` build context, as the gridoxide image's
-# (docker/build.sh): its pinned release, or the commit of a checkout named by
+# (docker/build.sh): its pinned commit, or the commit of a checkout named by
 # GRIDOXIDE_REPO and GRIDOXIDE_COMMIT. The published wheel has no `gpu` feature.
 #
 # Pinned like everything else, no apt packages: NVIDIA's CUDA 12.9 devel image

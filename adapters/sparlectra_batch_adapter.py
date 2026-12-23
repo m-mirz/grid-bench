@@ -1,75 +1,95 @@
-"""Sparlectra: batch power flow as a loop of `runpf_rectangular!` (`loop`).
+"""Sparlectra: batch power flow as `runInjectionBatch` (`native`), the
+injection batch of `Sparlectra.Batch`.
 
-Sparlectra's batch machinery, the scenario engine (`src/scenario/`), runs
-patch scenarios and N-1 outages for contingency analysis, each case
-started from the solved base as here, but a result reports limit metrics,
-not the voltages of every bus. So a sweep is a loop on the power-flow
-adapter's model (`adapters/sparlectra_adapter.py`, its settings): the base
-case from its flat start (`solve_sweep_base!`), then every scenario started
-from the base solution written into the nodes (`solve_scenario!`,
-`opt_flatstart=false`), as the N-1 adapter's outages; one thread (Julia
-runs single-threaded).
+One call is the base case from the common flat start and every scenario
+from its solution (`start=:base`), each a `runpf!` with the power-flow
+adapter's settings (`adapters/sparlectra_adapter.py`) on a working copy of
+the network that keeps its Ybus and LU analysis over its scenarios
+(`power_mode`). The batch itself turns reactive limits and the rescue ladder
+off and counts, per scenario, the PV buses that would leave their reactive
+limits; that count cannot be turned off, so it is part of the time.
 
-Scenarios (`GridBenchSparlectra.load_sweep`, `apply!`, which with k = 0
-restores the case's own values for the base solve): Sparlectra's solver
-builds its injections from the prosumers on every solve, so scenario k sets
-the load prosumer of each loaded bus and one generator prosumer of each
-generator bus to its imported value plus the scenario's change (`Pd`,
-`Qd`, and the change of the bus's online generators' `Pg` summed: at a PV
-bus only the total enters the equations), in MW and MVAr, joined by MATPOWER
-bus number through the importer's own `busOrigIdxDict` (one load prosumer
-per loaded bus asserted). One Julia call per scenario; the changes are
-passed once, in `load`.
+Scenarios (`GridBenchSparlectra.load_sweep`, `set_inputs!`): the API takes one
+factor per bus and scenario on the P and Q of the bus's loads; generators
+keep their setpoints. A sweep also changes the dispatch, which is stated as
+the opposite change of the load's P at the generator's bus: only the net P
+of a PV bus enters the power-flow equations, so it is the same problem, as
+the oracle checks. The load's Q there is scaled along, which at a PV bus is
+in no equation either. A generator bus without a load gets one of 1 MW,
+balanced by 1 MW more of its generator. What this cannot state, a sweep that
+changes a load's P and Q by different factors or a generator at a PQ bus, is
+asserted against in `load`. `set_inputs` turns the sweep's arrays into the
+factors. Joined by MATPOWER bus number (`busOrigIdxDict`).
+
+Threads: `executor=:auto`, Sparlectra's default. With the pool of worker
+processes running it solves networks from 1000 buses in worker processes and
+smaller ones on threads. The pool is started once, with Julia
+(adapters/sparlectra_batch_julia.py), as Sparlectra's documentation says to
+keep the start out of the first batch; without it `:auto` would stay on
+threads for every 100-scenario sweep here, and threads of one process wait on
+each other in the sparse LU (case2869pegase, 100 scenarios: 0.94 s on 16
+threads, 0.56 s in 16 processes, 2.5 s serial). The thread count is the
+number of workers either way (`max_processes`, `parallel_max_tasks`); 1 is a
+serial batch in this process (`parallel_enabled=false`). `blas_threads=1`,
+its default. The memory recorded includes the workers' (`worker_pids`): with
+30 of them 13 GB before a case is loaded, 34 GB at case1354pegase's peak.
 """
 import numpy as np
 
-from adapters.batch_adapter import LoopBatchAdapter, base_case, scenarios
-from adapters.solver_adapter import MAX_ITERATIONS, TOLERANCE_PU, DidNotConverge
+from adapters.batch_adapter import BatchAdapter, BatchSolution, base_case, bus_changes, change_joins, scenarios
+from adapters.solver_adapter import MAX_ITERATIONS, DidNotConverge
 from adapters.sparlectra_adapter import SparlectraAdapter, _gb
-from cases.matpower import BUS_I, PD, PG, QD, parse_m
-from cases.registry import CASES
 
 
-class SparlectraBatch(LoopBatchAdapter):
+class _Single(SparlectraAdapter):
+    julia = "adapters.sparlectra_batch_julia"
+
+
+class SparlectraBatch(BatchAdapter):
     name = SparlectraAdapter.name
     display_name = SparlectraAdapter.display_name
     color = SparlectraAdapter.color
     package = SparlectraAdapter.package
     language = SparlectraAdapter.language
-    modules = SparlectraAdapter.modules
-    settings = SparlectraAdapter.settings | {"mode": "loop", "update": "node load and generation totals",
-                                             "start": "base-case solution (opt_flatstart=false)"}
-    single = SparlectraAdapter()
+    single = _Single()
+    julia = single.julia
+    modules = (julia,)
+    executor = "auto"
+    gpu_strategy = "sequential"   # read on the GPU only (sparlectra_gpu)
+    settings = SparlectraAdapter.settings | {"mode": "native", "api": "runInjectionBatch", "executor": executor,
+                                             "update": "load factors, dispatch as the opposite load change",
+                                             "start": "base-case solution (start=:base)"}
     version = SparlectraAdapter.version
     dependencies = SparlectraAdapter.dependencies
 
     def load(self, case):
         base = base_case(case)
-        mpc, sweep = parse_m(CASES[base]["file"]), scenarios(case)
-        numbers = np.union1d(sweep["load_bus"], sweep["gen_bus"])
-        pos = {int(b): i for i, b in enumerate(numbers)}
-        row = {int(b): i for i, b in enumerate(mpc["bus"][:, BUS_I])}
-        n = len(sweep["scale"])
-        dp_load, dq_load, dp_gen = (np.zeros((len(numbers), n)) for _ in range(3))
-        for b, pd, qd in zip(sweep["load_bus"], sweep["pd"].T, sweep["qd"].T):
-            dp_load[pos[int(b)]] = pd - mpc["bus"][row[int(b)], PD]
-            dq_load[pos[int(b)]] = qd - mpc["bus"][row[int(b)], QD]
-        for b, r, pg in zip(sweep["gen_bus"], sweep["gen_row"], sweep["pg"].T):
-            dp_gen[pos[int(b)]] += pg - mpc["gen"][r, PG]
+        sweep = scenarios(case)
+        joins = change_joins(base, sweep)
+        gb = _gb(self.julia)
         model = self.single.load(base)
-        ids = [str(i) for i in _gb().solution(model)[0]]
-        return {"single": model, "sweep": sweep, "bus_ids": ids,
-                "jl_sweep": _gb().load_sweep(model, numbers.tolist(), dp_load, dq_load, dp_gen)}
+        return {"single": model, "joins": joins, "config": self.batch_config(),
+                "executor": gb.symbol(self.executor), "strategy": gb.symbol(self.gpu_strategy),
+                "bus_ids": [str(i) for i in gb.solution(model)[0]],
+                "jl_sweep": gb.load_sweep(model, joins["numbers"].tolist(), *bus_changes(joins, sweep))}
 
-    def solve_base(self, model):
-        if _gb().solve_sweep_base_b(model["single"], model["jl_sweep"], TOLERANCE_PU, MAX_ITERATIONS) < 0:
-            raise DidNotConverge(f"base case: NR did not converge in {MAX_ITERATIONS} iterations")
+    def worker_pids(self):
+        from adapters.sparlectra_batch_julia import WORKER_PIDS
+        return WORKER_PIDS
 
-    def solve_scenario(self, model, k):
-        # solve_scenario!, Julia counts from 1
-        if _gb().solve_scenario_b(model["single"], model["jl_sweep"], k + 1, TOLERANCE_PU, MAX_ITERATIONS) < 0:
-            raise DidNotConverge(f"scenario {k}: NR did not converge in {MAX_ITERATIONS} iterations")
+    def batch_config(self):
+        return self.single.config
 
-    def voltages(self, model):
-        _, vm, va = _gb().solution(model["single"])
-        return np.asarray(vm), np.asarray(va)
+    def set_inputs(self, model, sweep):
+        _gb(self.julia).set_inputs_b(model["jl_sweep"], *bus_changes(model["joins"], sweep))   # set_inputs!
+
+    def solve(self, model, threads=1):
+        gb = _gb(self.julia)
+        failed = gb.solve_sweep_b(model["single"], model["jl_sweep"], model["config"], threads, model["executor"],
+                                  gpu_strategy=model["strategy"])
+        if failed:
+            raise DidNotConverge(f"{failed} scenarios did not converge in {MAX_ITERATIONS} iterations")
+
+    def solution(self, model, case):
+        vm, va = _gb(self.julia).sweep_solution(model["single"], model["jl_sweep"])
+        return BatchSolution(model["bus_ids"], np.asarray(vm).T, np.asarray(va).T)

@@ -48,8 +48,8 @@ Five families, two input formats (MATPOWER `.m`, CGMES 3.0):
   `problem` is "opf". Graded by `oracle.opf`: feasibility against the `.m`
   and the objective against PGLib's published reference
   (`cases.pglib.reference_objective`). Typical conditions from 14 to 2,869
-  buses (the timing series; case9241 only in `large`, see its
-  note), and the congested (`__api`) and small
+  buses (the timing series, continued in `large` at 9,241, 19,402 and
+  78,484), and the congested (`__api`) and small
   angle-difference (`__sad`) variants of case14, case118 and case300, which
   bind the limits tools model differently.
 - `sweep-matpower`, `sweep-distribution`: batch power flow. A MATPOWER or
@@ -69,8 +69,7 @@ Five families, two input formats (MATPOWER `.m`, CGMES 3.0):
   (group `large`): every outage that keeps the grid connected and converges
   from the base case, for the GPU tools.
 - `dc-matpower`: DC power flow, MATPOWER's DC model (`oracle/dc.py`). A
-  transmission case in the default groups but the hard ones (those are
-  about AC convergence; a DC power flow always solves), keyed `<case>#dc`,
+  transmission case of the timing series (`SERIES`), keyed `<case>#dc`,
   graded on angles (nodal balance) and branch flows. `problem` is "dc".
 - `dcn1-matpower`: DC N-1, the `n1-matpower` cases' outages (the same 200
   per case, `outages_of`) on the DC model, keyed `<case>#dcn1`, every
@@ -86,16 +85,23 @@ Groups say what a case is *for* (a case can be in several):
 
 - `smoke`: trivial; proves the pipeline end to end. Timing is call overhead.
 - `scaling`: one family (PEGASE) at increasing size, plus the IEEE mid-size
-  cases. The timing headline. Below ~1000 buses, timing mostly measures
+  cases below it and a GO Competition grid above. The timing headline. Below ~1000 buses, timing mostly measures
   Python call overhead rather than the solver.
 - `feature`: exercises modelling details that separate importers (transformer
   line charging, negative reactance, PV buses without generators, offline
   equipment). The accuracy headline.
 - `large` (`OPT_IN_GROUPS`): batches sized for a GPU, and the OPF cases
-  from 9 241 to 30 000 buses (PEGASE and the GO Competition's), run and prepared only
+  from 9 241 to 78 484 buses, run and prepared only
   when asked (`--groups large`; a GPU machine's run, with its CPU
   baselines), published like the default groups, with `·` for the tools
   not asked to run them.
+
+Sizes: on one grid type, each case of a timing series is at least twice the
+one before it. A second case of about the same size costs every tool a run
+and adds no point a chart can tell from the first; it is in a group only if
+it shows a modelling difference of its own (`feature`), and then only for
+the problem that shows it: case3120sp, the size of case2869pegase, has 101
+PV buses without a generator, which seven tools' AC power flow gets wrong.
 
 A case with no group stays available by name but is not run by default:
 case6515rte, and the RTE cases no tool tested solves from a flat start
@@ -117,6 +123,7 @@ MATPOWER_DIR = DATA / "benchmark-grids" / "matpower"
 PLAIN_DIR = DATA / "benchmark-grids" / "matpower-plain"
 GENERATED_DIR = DATA / "benchmark-grids" / "generated"
 PGLIB_DIR = DATA / "benchmark-grids" / "pglib"
+PGLIB_DISPATCHED_DIR = DATA / "benchmark-grids" / "pglib-dispatched"
 CGMES_DIR = DATA / "CGMES-Test-Configurations" / "v3.0"
 SHACL_DIR = DATA / "application-profiles-library" / "CGMES" / "SHACL"
 
@@ -161,6 +168,13 @@ CASES: dict[str, dict] = {
     "case9241pegase": _mp("case9241pegase.m", ["scaling"], "PEGASE", "66 phase shifters, 16 negative reactances"),
     "case3120sp": _mp("case3120sp.m", ["feature"], "Polish summer peak",
                       "101 PV buses with no online generator, 207 offline generators"),
+    # A PGLib-OPF case is no operating point (its dispatch misses the load by
+    # 43 GW); this copy has the dispatch of its AC-OPF (the submodule's PROVENANCE.md).
+    "pglib_case19402_goc": {
+        "family": "matpower", "grid": "transmission", "format": "matpower",
+        "file": PGLIB_DISPATCHED_DIR / "pglib_opf_case19402_goc.m", "groups": ["scaling"],
+        "source": "PGLib-OPF v23.07 (GO Competition), AC-OPF dispatch",
+        "note": "the largest PGLib case that solves from a flat start"},
     "case2848rte": _mp("case2848rte.m", [], "RTE",
                        "every branch encoded as a transformer; converges from flat start in most tools, but to a "
                        "low-voltage root the oracle rejects (8 buses below 0.5 p.u.; the operating point, near the "
@@ -194,7 +208,7 @@ CASES: dict[str, dict] = {
     "cgmes_microgrid_be": _cgmes("MicroGrid/MicroGid-BaseCase/MicroGrid-BE-MAS", ["feature"],
                                  boundary="MicroGrid/MicroGid-BaseCase/MicroGrid-BD-MAS/20171002T0930Z_ENTSO-E_EQ_BD_2.xml"),
     "cgmes_minigrid": _cgmes("MiniGrid/MiniGrid-Merged", ["feature"]),
-    "cgmes_smallgrid": _cgmes("SmallGrid/SmallGrid-Merged", ["scaling"]),
+    "cgmes_smallgrid": _cgmes("SmallGrid/SmallGrid-Merged", [], "127 nodes, the size of Svedala (108)"),
     "cgmes_svedala": _cgmes("Svedala/Svedala-Merged", ["scaling"]),
     "cgmes_realgrid": _cgmes("RealGrid/RealGrid-Merged", ["scaling"],
                              "published SV is itself inconsistent (transformers miss their own nameplate ratio); "
@@ -202,8 +216,15 @@ CASES: dict[str, dict] = {
 }
 
 
-# The headline MATPOWER cases, each converted by every converter.
-CONVERTED_FROM = [k for k, c in CASES.items() if c["family"] == "matpower" and c["groups"]]
+# The transmission cases other problems are built on: the default ones but
+# case3120sp, whose size case2869pegase has (see "Sizes" in the docstring).
+SERIES = [k for k, c in CASES.items() if c["family"] == "matpower" and c["groups"] and k != "case3120sp"]
+# Conversions and state estimation stop at case9241pegase, where the slower
+# tools already take minutes or fail; mvlv29840 has the larger estimation.
+UP_TO_9241 = [k for k in SERIES if k != "pglib_case19402_goc"]
+
+# Each converted by every converter.
+CONVERTED_FROM = UP_TO_9241
 for _base in CONVERTED_FROM:
     for _conv in CONVERTERS:
         CASES[f"{_base}@{_conv}"] = {
@@ -215,10 +236,10 @@ for _base in CONVERTED_FROM:
         }
 
 
-# State estimation: every headline MATPOWER and distribution case, with each
+# State estimation: those and every headline distribution case, with each
 # measurement scenario. The family says the case is read with its
 # measurements; grid and groups are the base case's. Only `exact` is smoke.
-SE_FROM = [k for k, c in CASES.items() if c["family"] in ("matpower", "distribution") and c["groups"]]
+SE_FROM = UP_TO_9241 + [k for k, c in CASES.items() if c["family"] == "distribution" and c["groups"]]
 for _base in SE_FROM:
     for _scen in SCENARIOS:
         CASES[f"{_base}~{_scen}"] = {
@@ -244,10 +265,13 @@ CASES |= {
                                         "only in `large`: pandapower and VeraGrid fail it after "
                                         "their full iteration budget, which cost most of an hour per sweep"),
     # Larger still, for the GPU tools' OPF: a GPU only pulls ahead from a few
-    # thousand buses, and the GO Competition's synthetic grids are not PEGASE.
-    **{f"pglib_opf_{c}": _pglib(f"pglib_opf_{c}", ["large"])
-       for c in ("case10000_goc", "case10480_goc", "case13659_pegase", "case19402_goc", "case24464_goc",
-                 "case30000_goc")},
+    # thousand buses. Two to four times the size at each step: PGLib's cases
+    # between these (10 000, 10 480, 13 659, 24 464 and 30 000 buses, all run
+    # until 2026-12) gave no verdict these do not, and times in between, but
+    # for case13659_pegase, on which gridoxide_gpu took 4.7 s against 1.8 s on 19 402.
+    "pglib_opf_case19402_goc": _pglib("pglib_opf_case19402_goc", ["large"]),
+    "pglib_opf_case78484_epigrids": _pglib("pglib_opf_case78484_epigrids", ["large"],
+                                           "PGLib's largest case (EPIGRIDS, 6,873 generators)"),
     **{f"pglib_opf_{c}__{v}": _pglib(f"pglib_opf_{c}__{v}", ["feature"], note)
        for c in ("case14_ieee", "case118_ieee", "case300_ieee")
        for v, note in (("api", "congested: branch limits bind"), ("sad", "small angle-difference limits bind"))},
@@ -271,9 +295,8 @@ for _base in N1_FROM:
         "source": f"{_base}, N-1 branch outages", "note": CASES[_base]["note"],
     }
 
-# DC power flow: every default transmission MATPOWER case.
-DC_FROM = [k for k, c in CASES.items() if c["family"] == "matpower" and c["groups"]]
-for _base in DC_FROM:
+# DC power flow: every transmission case of the series.
+for _base in SERIES:
     CASES[f"{_base}#dc"] = {
         "family": "dc-matpower", "grid": CASES[_base]["grid"], "format": "matpower", "problem": "dc",
         "file": CASES[_base]["file"], "base_case": _base, "groups": CASES[_base]["groups"],

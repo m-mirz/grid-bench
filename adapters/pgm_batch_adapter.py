@@ -10,7 +10,7 @@ conversion loss (phase shifts rounded to zero), which the oracle reports on
 every scenario, and the same ideal slack.
 
 Scenarios: one update dataset for the whole sweep, scenarios x elements,
-built in `load` (it is input data, like the network):
+built in `set_inputs`:
 - `sym_load` `p_specified`, `q_specified`: the converter makes one load per
   bus with a nonzero `Pd` or `Qd`, on the node whose id is the MATPOWER bus
   number; joined by that node id (asserted one to one).
@@ -41,6 +41,7 @@ and:
   own error.
 """
 import numpy as np
+from scipy.sparse import csr_array
 
 from adapters.batch_adapter import BatchAdapter, BatchSolution, base_case, columns, scenarios
 from adapters.pgm_adapter import PgmAdapter
@@ -62,30 +63,35 @@ class PgmBatch(BatchAdapter):
                                       "start": "flat (PGM takes no initial voltages)"}
 
     def load(self, case):
-        from power_grid_model import ComponentType, DatasetType, PowerGridModel, initialize_array
+        from power_grid_model import ComponentType, PowerGridModel
         from power_grid_model.utils import json_deserialize
         dataset = json_deserialize(pgm_json_path(base_case(case)).read_text())
         sweep = scenarios(case)
-        n = len(sweep["scale"])
 
         loads = dataset[ComponentType.sym_load]
         assert len(np.unique(loads["node"])) == len(loads) == len(sweep["load_bus"]), "one load per loaded bus"
         col = columns(loads["node"], sweep["load_bus"])
-        load_upd = initialize_array(DatasetType.update, ComponentType.sym_load, (n, len(loads)))
-        load_upd["id"] = loads["id"][None, :]
-        load_upd["p_specified"] = sweep["pd"][:, col] * 1e6
-        load_upd["q_specified"] = sweep["qd"][:, col] * 1e6
 
         gens = dataset[ComponentType.sym_gen]
         at = (sweep["gen_bus"][:, None] == gens["node"][None, :]).astype(float)   # gen rows x sym_gens
         assert (at.sum(axis=0) > 0).all(), "a sym_gen with no online generator"
-        gen_upd = initialize_array(DatasetType.update, ComponentType.sym_gen, (n, len(gens)))
-        gen_upd["id"] = gens["id"][None, :]
-        gen_upd["p_specified"] = sweep["pg"] @ at * 1e6
+        model = {"model": PowerGridModel(dataset), "load_ids": loads["id"].copy(), "load_col": col,
+                 "gen_ids": gens["id"].copy(), "gen_sum": csr_array(at.T),   # sym_gens x gen rows
+                 "node_ids": [str(i) for i in dataset[ComponentType.node]["id"]], "result": None}
+        self.set_inputs(model, sweep)
+        return model
 
-        update = {ComponentType.sym_load: load_upd, ComponentType.sym_gen: gen_upd}
-        return {"model": PowerGridModel(dataset), "update": update,
-                "node_ids": [str(i) for i in dataset[ComponentType.node]["id"]], "result": None}
+    def set_inputs(self, model, sweep):
+        from power_grid_model import ComponentType, DatasetType, initialize_array
+        n, col = len(sweep["pd"]), model["load_col"]
+        loads = initialize_array(DatasetType.update, ComponentType.sym_load, (n, len(col)))
+        loads["id"] = model["load_ids"]
+        loads["p_specified"] = sweep["pd"][:, col] * 1e6
+        loads["q_specified"] = sweep["qd"][:, col] * 1e6
+        gens = initialize_array(DatasetType.update, ComponentType.sym_gen, (n, len(model["gen_ids"])))
+        gens["id"] = model["gen_ids"]
+        gens["p_specified"] = (model["gen_sum"] @ sweep["pg"].T).T * 1e6
+        model["update"] = {ComponentType.sym_load: loads, ComponentType.sym_gen: gens}
 
     def solve(self, model, threads=1):
         from power_grid_model import CalculationMethod, ComponentType

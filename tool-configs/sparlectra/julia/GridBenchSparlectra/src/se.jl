@@ -50,6 +50,7 @@ function load_se(path::AbstractString, kinds, buses, rows, froms, tos, values, s
         topology_precheck = false,
         zero_injection = :off,
         tap_estimation = SP.TapEstimationConfig(enabled = false),
+        observability = SP.ObservabilityConfig(; weak_check_after_estimation = false),
     )
     return SEModel(m, meas, cfg, Ref{Any}(nothing))
 end

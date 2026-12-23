@@ -2,19 +2,17 @@
 # flow on CUDA with cuDSS) and the lightsim2grid it is seeded from, both
 # compiled here. Built by docker/build.sh in place of docker/tool.dockerfile.
 #
-# gpusim2grid has no release: it is built from a commit of its main branch,
-# the newest when it was added (2026-10-04), taken on purpose at 6 days old
-# like sparlectra and p3s, to add the tool without waiting. It needs
-# lightsim2grid's C++ headers and CMake package (lightsim2grid_core), which
-# the PyPI wheel does not ship, so lightsim2grid is built from its 1.1.0
+# gpusim2grid is built from the commit of its v0.4.0 release (2026-12-04).
+# It compiles against lightsim2grid's C++ headers and CMake package
+# (lightsim2grid_core) and needs 1.3.1 or newer; lightsim2grid is built from its 1.3.2
 # sdist, the release the lightsim2grid image compiles too, with the sdist's
 # own flags (no -march=native; the lightsim2grid image adds p3s's flags,
 # for the CPU comparison with p3s, which does not concern this seed).
 #
 # Pinned like everything else, no apt packages: NVIDIA's CUDA 12.9 devel
 # image by digest (nvcc, cuSPARSE, cuBLAS; Ubuntu 22.04, whose glibc 2.35 is
-# older than the base image's, so the extensions run there), cuDSS 0.8.0
-# (the series ExaPF.jl's GPU image uses) and both source tarballs by SHA-256,
+# older than the base image's, so the extensions run there), cuDSS 1.0.0
+# (gpusim2grid's own requirement is 1.0.0.35 or newer) and both source tarballs by SHA-256,
 # the build tools by uv.lock's `build` group. CUDA 12 runs on any driver
 # from R525 on.
 FROM nvidia/cuda:12.9.1-devel-ubuntu22.04@sha256:bd4e2680a261c212f1e2fea241606f71497dc67a417f73175d794ec8212b5ba8 AS build
@@ -27,28 +25,30 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --only-group buil
 ENV PATH="/env/.venv/bin:${PATH}"
 
 # cuDSS from NVIDIA's redistributable archive (headers, libraries, CMake
-# package), the version in its redistrib_0.8.0.json.
-ADD --checksum=sha256:29716a05c64b28531309afcb7a9dd5044081a43197e72bdd0fbf29e9b4ee4707 \
-    https://developer.download.nvidia.com/compute/cudss/redist/libcudss/linux-x86_64/libcudss-linux-x86_64-0.8.0.10_cuda12-archive.tar.xz /src/cudss.tar.xz
+# package), the version in its redistrib_1.0.0.json.
+ADD --checksum=sha256:b8c882c3ebc8b319886f5a06e74311c5eea09846925ba5a19892de4921201746 \
+    https://developer.download.nvidia.com/compute/cudss/redist/libcudss/linux-x86_64/libcudss-linux-x86_64-1.0.0.35_cuda12-archive.tar.xz /src/cudss.tar.xz
 RUN mkdir /opt/cudss && tar -xJf /src/cudss.tar.xz -C /opt/cudss --strip-components=1
 
-# lightsim2grid 1.1.0 from its sdist (SuiteSparse and Eigen included), with
+# lightsim2grid 1.3.2 from its sdist (SuiteSparse and Eigen included), with
 # KLU, installed into the build environment for gpusim2grid to compile against.
-ADD --checksum=sha256:c24dbb9fe15699a84bd993efb4f86ea35fd533b3f18c941298f585e40669e771 \
-    https://files.pythonhosted.org/packages/af/d5/4ce31c6bedc85adbd9a13fe0fd876f18727c3ce1485b20b979880a889762/lightsim2grid-1.1.0.tar.gz /src/lightsim2grid.tar.gz
+ADD --checksum=sha256:46c1317460689c4a254f768d644ccd3fa8b9270d882a6cc532c72717c258dea0 \
+    https://files.pythonhosted.org/packages/99/d1/462096db33ec3dd0f8511f236a845555e74fbdc4f1caaf90816be1f4b499/lightsim2grid-1.3.2.tar.gz /src/lightsim2grid.tar.gz
 RUN mkdir /src/lightsim2grid && tar -xzf /src/lightsim2grid.tar.gz -C /src/lightsim2grid --strip-components=1 \
     && uv build --wheel --no-build-isolation --python /env/.venv/bin/python -o /wheels /src/lightsim2grid \
     && uv pip install --python /env/.venv/bin/python --no-deps /wheels/lightsim2grid-*.whl
 
-# gpusim2grid at commit 416ae9f (main, 2026-10-04), FP64 (its default).
+# gpusim2grid at v0.4.0 (commit dcf5390, 2026-12-04), FP64 (its default).
 # - CUDA architectures: Turing to Hopper and consumer Blackwell (sm_75 ... sm_120),
-#   the GPUs a cloud machine has; its CMake sets none.
+#   the GPUs a cloud machine has; its CMake would
+#   take the build machine's.
+# - CUDACXX, cudss_DIR's prefix: this image's CUDA 12 toolkit and the cuDSS above, not PyPI's.
 # - GPUSIM2GRID_SUITESPARSE_DIR: the KLU headers its lightsim2grid bridge
 #   includes, from the same sdist lightsim2grid was built from.
-ADD --checksum=sha256:1dcb1e6024f8cc8eca6dce6bd396fde1303282736c87cdb897481b65c3bc462a \
-    https://github.com/Grid2op/gpusim2grid/archive/416ae9fc2221965f654e26154e7c628322e172e8.tar.gz /src/gpusim2grid.tar.gz
+ADD --checksum=sha256:0e5749cc8adc3e2f6ddf17dfc038157d1fa3a50d924a832e0404d08f90248154 \
+    https://github.com/Grid2op/gpusim2grid/archive/dcf5390bde3f3cd8f1572ea93fa0abbd26bb36fb.tar.gz /src/gpusim2grid.tar.gz
 RUN mkdir /src/gpusim2grid && tar -xzf /src/gpusim2grid.tar.gz -C /src/gpusim2grid --strip-components=1 \
-    && CMAKE_PREFIX_PATH=/opt/cudss uv build --wheel --no-build-isolation --python /env/.venv/bin/python -o /wheels /src/gpusim2grid \
+    && CUDACXX=/usr/local/cuda/bin/nvcc GPUSIM2GRID_CUDSS_FROM_PYPI=0 cudss_ROOT=/opt/cudss CMAKE_PREFIX_PATH=/opt/cudss uv build --wheel --no-build-isolation --python /env/.venv/bin/python -o /wheels /src/gpusim2grid \
        "--config-setting=cmake.define.CMAKE_CUDA_ARCHITECTURES=75;80;86;89;90;120" \
        --config-setting=cmake.define.GPUSIM2GRID_SUITESPARSE_DIR=/src/lightsim2grid/SuiteSparse
 
@@ -61,7 +61,7 @@ RUN mkdir -p /opt/cuda-rt \
     && cp -a /opt/cudss/lib/libcudss*.so* /opt/cuda-rt/ \
     && cp -L /usr/local/cuda/lib64/libcudart.so.12 /opt/cuda-rt/ \
     && python -m zipfile -e /wheels/gpusim2grid-*.whl /tmp/g2g \
-    && LD_LIBRARY_PATH=/opt/cudss/lib:/usr/local/cuda/lib64 ldd /tmp/g2g/gpusim2grid/*.so /opt/cudss/lib/libcudss.so.0 \
+    && LD_LIBRARY_PATH=/opt/cudss/lib:/usr/local/cuda/lib64 ldd /tmp/g2g/gpusim2grid/*.so /opt/cudss/lib/libcudss.so.1 \
        | awk '$3 ~ "^/usr/local/cuda" {print $3}' | sort -u | xargs -r cp -L -t /opt/cuda-rt/
 
 FROM grid-bench/base:latest

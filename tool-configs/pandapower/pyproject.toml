@@ -6,14 +6,12 @@ name = "grid-bench-pandapower"
 version = "0.1.0"
 requires-python = "==3.13.*"
 dependencies = [
-    # <2.4: pandapower 3.3.3's state estimator calls np.in1d and
-    # np.linalg.linalg, both removed in numpy 2.4 (it declares no upper bound).
-    "numpy>=2.2,<2.4",
+    "numpy>=2.2",   # pandapower holds it below 2.5
     "scipy>=1.15",
     "pytest>=8.3",
     "pytest-benchmark>=5.1",
     "pytest-timeout>=2.3",
-    "pandapower[converter]==3.3.3",   # the extra brings lxml, needed by cim2pp (CGMES)
+    "pandapower[converter]==3.5.6",   # the extra brings lxml, needed by cim2pp (CGMES)
     "numba>=0.61",
 ]
 

@@ -110,7 +110,12 @@ class ExapfBatch(BatchAdapter):
         batch = jl.GB.load_batch(str(m_path(base)), jl.BACKEND, jl.FACTORIZATION, TOLERANCE_PU, MAX_ITERATIONS,
                                  sweep["load_bus"].tolist(), sweep["pd"] / base_mva, sweep["qd"] / base_mva,
                                  (gen_pos + 1).tolist(), sweep["gen_bus"].tolist(), sweep["pg"] / base_mva)
-        return {"batch": batch, "n": len(sweep["scale"])}
+        return {"batch": batch, "n": len(sweep["scale"]), "base_mva": base_mva}
+
+    def set_inputs(self, model, sweep):
+        base_mva = model["base_mva"]
+        self._jl().GB.set_inputs_b(model["batch"], sweep["pd"] / base_mva, sweep["qd"] / base_mva,
+                                   sweep["pg"] / base_mva)   # set_inputs!
 
     def solve(self, model, threads=1):
         assert threads == 1, "ExaPF solves all blocks in one call: threads are not a setting"

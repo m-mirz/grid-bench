@@ -3,15 +3,16 @@ session, and the power flow. See adapters/gridoxide_gpu_batch_adapter.py for
 the batch's method and its settings.
 
 Power flow: `GpuBatchSolver.solve_single(model, start="flat")`, a batch of one
-on a session of capacity 1, on `PowerFlowModel.from_matpower`'s model and input
-as adapters/gridoxide_adapter.py, flat start and tolerance as there. One system
+on a session of capacity 1, on `Model.load`'s model and input as
+adapters/gridoxide_adapter.py, flat start and tolerance as there. One system
 is cuDSS's worst case, its cost roughly fixed per system: it is here to compare
 with the other GPU tools, not because a device suits a single solve.
 
-A session (`GpuBatchSolver`) is built from a model whose base case is
-solved: it takes that solution as every scenario's start, gridoxide's
-`start="last"`, and keeps cuDSS's symbolic analysis and the device buffers
-for `CAPACITY` scenarios, so every later solve on it costs no analysis.
+A session (`GpuBatchSolver`) is built from a model: it solves the base case
+(on the CPU, from gridoxide's linear start, to the session's tolerance), takes
+that solution as every scenario's start, and keeps cuDSS's symbolic analysis
+and the device buffers for `CAPACITY` scenarios, so every later solve on it
+costs no analysis.
 """
 import ctypes
 import glob
@@ -19,9 +20,8 @@ import os
 
 import numpy as np
 
-from adapters.gridoxide_adapter import GridoxideAdapter
+from adapters.gridoxide_adapter import GridoxideAdapter, bus_number
 from adapters.solver_adapter import MAX_ITERATIONS, TOLERANCE_PU, DidNotConverge, Solution, SolverAdapter
-from cases.matpower import parse_m
 from cases.registry import CASES, m_path
 
 CAPACITY = 1024
@@ -47,16 +47,20 @@ def cuda_versions() -> dict[str, str]:
 
 
 def session(case: str):
-    """The model of `case` with its base case solved from flat start, a GPU
-    session from that solution, and the MATPOWER bus number of each of the
-    model's buses."""
+    """The model of `case` and a GPU session on it, whose scenarios start from
+    its solved base case."""
     import gridoxide
-    model = gridoxide.PowerFlowModel.from_matpower(str(m_path(case)), tol=TOLERANCE_PU, max_iter=MAX_ITERATIONS)
-    numbers = model.bus_numbers()
-    assert len(numbers) == len(parse_m(CASES[case]["file"])["bus"]), "one gridoxide bus per MATPOWER bus"
-    model.solve(init="flat")
-    gpu = gridoxide.GpuBatchSolver(model, capacity=CAPACITY, chord_steps=CHORD_STEPS, chord_below=CHORD_BELOW)
-    return model, gpu, [str(b) for b in numbers]
+    model = gridoxide.Model.load(str(m_path(case)))
+    return model, gridoxide.GpuBatchSolver(model, capacity=CAPACITY, chord_steps=CHORD_STEPS, chord_below=CHORD_BELOW,
+                                           tol=TOLERANCE_PU, max_iter=MAX_ITERATIONS)
+
+
+def solve_base(model) -> None:
+    """The base case from flat start, as the problem times it with a batch."""
+    try:
+        model.power_flow(init="flat", tol=TOLERANCE_PU, max_iter=MAX_ITERATIONS)
+    except RuntimeError as e:
+        raise DidNotConverge(f"base case: {e}") from e
 
 
 class GridoxideGpu:
@@ -78,31 +82,30 @@ class GridoxideGpu:
         gridoxide reports it, Newton steps plus one. A fixed-step tool's
         count would be its fixed steps; this shows what stopping every
         scenario at the tolerance costs against them."""
-        counts = [r.iterations for r in model["results"]]
+        counts = model["found"].iterations
         return {"iterations_mean": sum(counts) / len(counts), "iterations_max": max(counts),
                 "iterations_min": min(counts)}
 
 
 class GridoxideGpuAdapter(GridoxideGpu, SolverAdapter):
     families = GridoxideAdapter.families
-    settings = GridoxideGpu.settings | {"init": "flat", "reader": "from_matpower (.m)",
+    settings = GridoxideGpu.settings | {"init": "flat", "reader": "Model.load (.m)",
                                         "entry_point": "GpuBatchSolver.solve_single", "capacity": 1}
 
     def load(self, case):
         import gridoxide
-        model = gridoxide.PowerFlowModel.from_matpower(
-            str(CASES[case]["file"]), tol=TOLERANCE_PU, max_iter=MAX_ITERATIONS)
-        return {"model": model, "gpu": gridoxide.GpuBatchSolver(model, capacity=1),
-                "ids": [str(b) for b in model.bus_numbers()], "result": None}
+        model = gridoxide.Model.load(str(CASES[case]["file"]))
+        gpu = gridoxide.GpuBatchSolver(model, capacity=1, tol=TOLERANCE_PU, max_iter=MAX_ITERATIONS)
+        return {"model": model, "gpu": gpu, "found": None}
 
     def solve(self, model):
-        result = model["gpu"].solve_single(model["model"], start="flat")
-        if not result.converged:
-            raise DidNotConverge(f"mismatch {result.max_mismatch} after {result.iterations} iterations")
-        model["result"] = result
+        found = model["gpu"].solve_single(model["model"], start="flat")
+        if found.status != ["converged"]:
+            raise DidNotConverge(f"mismatch {found.max_mismatch[0]} after {found.iterations[0]} iterations")
+        model["found"] = found
 
     def solution(self, model, case):
-        r, ids = model["result"], model["ids"]
-        if len(r.voltage_mag) != len(ids):
-            raise RuntimeError(f"gridoxide has {len(r.voltage_mag)} buses, the case {len(ids)}")
-        return Solution(dict(zip(ids, r.voltage_mag)), dict(zip(ids, np.rad2deg(r.voltage_ang))), r.iterations)
+        found = model["found"]
+        ids = [bus_number(n) for n in found.nodes]
+        return Solution(dict(zip(ids, np.frombuffer(found.v_pu).tolist())),
+                        dict(zip(ids, np.frombuffer(found.angle).tolist())), found.iterations[0])

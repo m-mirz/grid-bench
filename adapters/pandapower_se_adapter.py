@@ -12,7 +12,7 @@ pandas, not pandapower, on the 30k-bus grids). Joins:
   the MATPOWER from bus: "from"/"to" on a line, "hv"/"lv" on a transformer
   (`from_mpc` puts hv on the higher-kV end, whichever end that is).
   `create_measurement` also documents the bus index as a valid `side`, but
-  the 3.3.3 estimator only maps the strings and silently drops such a
+  the estimator (3.5.6 too) only maps the strings and silently drops such a
   measurement (found here: with flows given by bus index, the noisy cases
   missed the WLS optimum and exact cases still passed, since the injections
   alone determine the state). `from_mpc` turns some branches into `impedance`
@@ -31,10 +31,6 @@ Settings:
   `maximum_iterations=MAX_ITERATIONS`.
 - Not used: `remove_bad_data` / `chi2_analysis`, bad-data handling.
 The angle reference is the ext_grid bus, the MATPOWER slack.
-
-numpy: pandapower 3.3.3's estimator calls `np.in1d` and
-`np.linalg.linalg`, both removed in numpy 2.4, and declares no upper bound;
-the image pins numpy < 2.4 (`tool-configs/pandapower/pyproject.toml`).
 
 Result: the WLS optimum on every case its importer keeps intact (J = 41.4 on
 case14~noisy, the oracle tests' own Gauss-Newton value); it misses it on
@@ -93,7 +89,7 @@ class PandapowerEstimator(EstimatorAdapter):
 
     def solve(self, net):
         from pandapower.estimation import estimate
-        # 3.3.3 returns a dict (always truthy), not the bool its docstring names
+        # returns a dict (always truthy), not the bool its docstring names
         out = estimate(net, algorithm="wls", init="flat", tolerance=SE_TOLERANCE,
                        maximum_iterations=MAX_ITERATIONS, zero_injection=None)
         if not out["success"]:

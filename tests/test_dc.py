@@ -159,3 +159,16 @@ def test_wrong_branch_out_fails_there(outages):
     va[2], pf[2] = va[5], pf[5]
     r = _check_n1(mpc, data, ids, rows, va, pf)
     assert r["scenarios_failed"] == 1 and r["worst_scenario"] == 2
+
+
+@pytest.mark.parametrize("angles", [True, False])
+def test_processes_write_the_serial_record(outages, angles):
+    """With planted errors, so the count, the maxima and the worst outage's
+    own fields all have to survive the split."""
+    mpc, data, ids, rows, va, pf = outages
+    va, pf = va.copy(), pf.copy()
+    va[2], pf[2] = va[5], pf[5]
+    pf[6, 0] += 1.0
+    args = (mpc, data["branch_row"], ids if angles else None, va if angles else None, rows, pf, TOL)
+    serial = dc.check_outages(*args)
+    assert serial["scenarios_failed"] == 2 and dc.check_outages(*args, workers=3) == serial

@@ -6,9 +6,6 @@ requires-python = "==3.13.*"
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P7D"
 
-[options.exclude-newer-package]
-power-grid-model = "2026-10-06T00:00:00Z"
-
 [[package]]
 name = "colorama"
 version = "0.4.6"
@@ -34,7 +31,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=2.2" },
-    { name = "power-grid-model", specifier = "==1.13.185" },
+    { name = "power-grid-model", specifier = "==1.13.260" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-benchmark", specifier = ">=5.1" },
     { name = "pytest-timeout", specifier = ">=2.3" },
@@ -89,20 +86,20 @@ wheels = [
 
 [[package]]
 name = "power-grid-model"
-version = "1.13.185"
+version = "1.13.260"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/74/37/e9a4741077e51eccfbe9304d4bca9cc045c0dd57165e1de2c7af1ebe275a/power_grid_model-1.13.185.tar.gz", hash = "sha256:663c72f36f0bfa9c428ee466e275673e8adae51c804e8f8774e837cbd0a19e47", size = 1659472, upload-time = "2026-10-05T09:02:08.875Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/17/c2/b81da9a2b0cf9e839b8f275d9f7c6dedce7414133f86f59e818454d4d818/power_grid_model-1.13.260.tar.gz", hash = "sha256:b98ec774c2c4162260a83b6bac0189f218df6295be25b06a3f20a5a22d585caf", size = 1931587, upload-time = "2026-12-15T12:03:15.461Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/91/4f/7cdbc115b4aa9a12a09040d92dee5de74c0863463bbfdd527ce6aff767f3/power_grid_model-1.13.185-py3-none-macosx_13_0_arm64.whl", hash = "sha256:7b3101ba00617683bc9da59e2ff0df44810cb9da88b5e74a6660255ff5e13dca", size = 2295569, upload-time = "2026-10-05T09:01:54.885Z" },
-    { url = "https://files.pythonhosted.org/packages/5a/5e/6102c0192e560cc70f76ec50a65e5ea133b80b42ad13c3adf3b10a233279/power_grid_model-1.13.185-py3-none-macosx_13_0_x86_64.whl", hash = "sha256:a9c1987b9c6d2a88606caa6ffb521ac79a7324cbcb8099916407bca3f0377831", size = 2599838, upload-time = "2026-10-05T09:01:58.426Z" },
-    { url = "https://files.pythonhosted.org/packages/2a/ec/53a394ae7f1356b44cd5bcc4ac566f770aedb7255b1544968de9b55bace9/power_grid_model-1.13.185-py3-none-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1ae273e7b7842350a6196cab6d02677cb5ece1a8616e79fad8ffcb31d283b409", size = 3196879, upload-time = "2026-10-05T09:02:00.524Z" },
-    { url = "https://files.pythonhosted.org/packages/79/ea/a7d3a7c1889b34174ab5f81629c95c49e33727c35aee08623f886235b524/power_grid_model-1.13.185-py3-none-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:74b51284040ee2a8540feb126b29d645b246962c31e3ea2cb973f935e2ab58f5", size = 3461614, upload-time = "2026-10-05T09:02:02.196Z" },
-    { url = "https://files.pythonhosted.org/packages/44/bd/acb5ae8203b3fe378d379202fd561f523067ee4804579a14e251d60ac5d8/power_grid_model-1.13.185-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:50920af09ce4fa4e476e85291275c04a930273721e98637796a8815e1153a2ac", size = 3963151, upload-time = "2026-10-05T09:02:03.993Z" },
-    { url = "https://files.pythonhosted.org/packages/9d/60/50d0b9b8e16bba5a6d9473b260e92c3499e78c00193d937330a0ec94855b/power_grid_model-1.13.185-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:29209ae9f24d035ce20ffa8d1c06112e89b7431bc4edb2212617c0e97b35daac", size = 4213294, upload-time = "2026-10-05T09:02:05.757Z" },
-    { url = "https://files.pythonhosted.org/packages/87/96/309150b09668127361507e84e152f5f53e7c3dad4a7ef2de18b1edf34ef7/power_grid_model-1.13.185-py3-none-win_amd64.whl", hash = "sha256:62b3bc9114c5d92384f2885c4b9b00767fbef5ff6334c33f7679c5b42f2eb926", size = 950357, upload-time = "2026-10-05T09:02:07.329Z" },
+    { url = "https://files.pythonhosted.org/packages/64/65/e22ec7efa7e1da79a9fc127fd81f2983ca146a0f52716e08903ffbd66fc4/power_grid_model-1.13.260-py3-none-macosx_13_0_arm64.whl", hash = "sha256:7ebc5ab311a9288aed8001b8dbddf326d4a3e39bef169cae6d06a979bdb3118f", size = 3622458, upload-time = "2026-12-15T12:03:01.251Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/1f/de89d0e46e8fdd8901441e72b920595c8308e0cf71c2e00083e7437e1481/power_grid_model-1.13.260-py3-none-macosx_13_0_x86_64.whl", hash = "sha256:7916f8c8a5aa290be824c7b440fe51de2c2ddc1d41080ef9bd7096b7528ed1de", size = 3986147, upload-time = "2026-12-15T12:03:05.453Z" },
+    { url = "https://files.pythonhosted.org/packages/58/d7/cb6fb8dd1a86a40319276c0fb95f52fcb560aace9e1e7e94ef5ea7ce58c9/power_grid_model-1.13.260-py3-none-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6909545e8a4c5f2dc89f82c01e9f07ef0f385b644f2705471a5945e3de884e53", size = 4877800, upload-time = "2026-12-15T12:03:07.286Z" },
+    { url = "https://files.pythonhosted.org/packages/63/89/b209e5234f4b5cd2fc28927e2260aada3d4a5c1a4b7b950f517af2af0395/power_grid_model-1.13.260-py3-none-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:40b947715f0eb80058182a7c4fb52b6772c2d0049027088804d502f5e41a54b9", size = 5325314, upload-time = "2026-12-15T12:03:09.087Z" },
+    { url = "https://files.pythonhosted.org/packages/35/cc/3a02a3d918e67712d1caaf73188d66429e83504124d006568f791517e446/power_grid_model-1.13.260-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:d1c94e2f85f4d9f14e3d7c75e0bd0469d4da31edd571fe7fcd0863a68f28c1ae", size = 5421441, upload-time = "2026-12-15T12:03:10.643Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/63/2808ac93d241a0f0fd9e42a88e135e51b38872a22fbcb16318274e7213a3/power_grid_model-1.13.260-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:8abd4be54c52249e3f185731e0a5096aea38e0d56965eb98997d46f49ca3e757", size = 5799988, upload-time = "2026-12-15T12:03:12.219Z" },
+    { url = "https://files.pythonhosted.org/packages/9e/29/dbb91b2ac44858240093561f6d3feee42670cded4861ebfc75d6ff8162f1/power_grid_model-1.13.260-py3-none-win_amd64.whl", hash = "sha256:29f0a0ba0cd358c97e558f13dfa12b694170182cc639e4fac08bf0465c4fffa4", size = 1456203, upload-time = "2026-12-15T12:03:13.836Z" },
 ]
 
 [[package]]

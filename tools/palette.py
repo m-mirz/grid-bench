@@ -37,7 +37,8 @@ neutral ink, MATPOWER dashed, PowerModels.jl (PGLib-OPF's reference) dotted.
 The site keys a line's pattern and its dark step on the light hex, so two
 tools on one step differ in the last digit (one unit off): lightsim2grid,
 gpusim2grid and its LODF DC N-1; pandapower, ToOp and triplets; Sparlectra,
-ExaPF.jl on a GPU and ExaModelsPower.jl; ExaPF.jl and ExaModelsPower.jl on a GPU;
+ExaPF.jl on a GPU and ExaModelsPower.jl; JuliaGrid.jl and Sparlectra on a
+GPU; ExaPF.jl and ExaModelsPower.jl on a GPU;
 cimoxide, gridoxide (#8b3201, its CPU tool, PR #28) and gridoxide on a GPU.
 gridoxide on a GPU's dark step is its own: cimoxide's
 (#e4a063) is 9.8 from the C++ yellow (#c98500) under normal vision, below the
@@ -45,6 +46,9 @@ floor of 15, and the GPU tabs put the two side by side, which no CIM chart
 does. #9e5220 against the yellow and ExaPF.jl's GPU magenta, all pairs, dark
 surface: normal vision 15.8, CVD 12.8 (deutan), contrast 3:1 or more; the
 light step against the same, 19.8 and 16.4.
+Sparlectra on a GPU takes step 1, not 3: step 3 is 11.1 from gridoxide on a
+GPU (light, normal vision), step 1 is 21.6, and 8.7 from ExaPF.jl on a GPU
+(both modes, all vision types), the other dash-dotted Julia line.
 """
 SOLID, DASHED, DOTTED, LONG, DASHDOT = None, "6 4", "1.5 3.5", "12 4", "6 3 1.5 3"
 
@@ -68,6 +72,7 @@ STYLES = {
     "#e87ba5": ("#d55182", DASHDOT),   # ExaPF.jl (GPU)   julia   base
     "#e87ba6": ("#d55183", DOTTED),    # ExaModelsPower.jl julia  base
     "#95305c": ("#ff9bba", DASHDOT),   # ExaModelsPower.jl (GPU) julia 3
+    "#ca608b": ("#f46d9c", DASHDOT),   # Sparlectra.jl (GPU) julia   1
     "#008300": ("#008300", SOLID),     # pypowsybl        java    base
     "#33a02e": ("#33a02e", DASHED),    # OpenCGMES        java    1
     "#026802": ("#71da6a", DOTTED),    # PowSyBl CgmesModel java  3

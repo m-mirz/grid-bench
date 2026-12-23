@@ -17,11 +17,12 @@ outages. Its import losses stand
 (out-of-service branches imported in service, offline generators
 regulating).
 
-Joins, built in `load`: the importer makes one load per bus with a nonzero
-`Pd` or `Qd`, its `bus` the MATPOWER number, and one generator per gen row,
-in order (asserted against the case's gen buses). Offline generators keep
-their own P. A snapshot that does not converge fails the batch, with the
-count.
+Scenarios: a table (DataFrame) each for the loads' P and Q and the generators'
+P, built in `set_inputs`. Joins, built in `load`: the importer makes one load
+per bus with a nonzero `Pd` or `Qd`, its `bus` the MATPOWER number, and one
+generator per gen row, in order (asserted against the case's gen buses).
+Offline generators keep their own P. A snapshot that does not converge fails
+the batch, with the count.
 """
 import numpy as np
 
@@ -55,18 +56,25 @@ class PypsaBatch(BatchAdapter):
 
         col = columns(n.loads.bus.astype(int), sweep["load_bus"])
         assert len(n.loads) == len(sweep["load_bus"]), "one load per loaded bus"
-        n.loads_t.p_set = pd.DataFrame(sweep["pd"][:, col], index=snapshots, columns=n.loads.index)
-        n.loads_t.q_set = pd.DataFrame(sweep["qd"][:, col], index=snapshots, columns=n.loads.index)
 
         gen = parse_m(CASES[base]["file"])["gen"]
         assert (n.generators.bus.astype(int).to_numpy() == gen[:, GEN_BUS].astype(int)).all(), \
             "one generator per gen row"
-        p = np.repeat(n.generators.p_set.to_numpy(float)[None, :], len(snapshots), axis=0)
-        p[:, sweep["gen_row"]] = sweep["pg"]
-        n.generators_t.p_set = pd.DataFrame(p, index=snapshots, columns=n.generators.index)
         base_model = self.single.load(base)
         assert (base_model["network"].buses.index == n.buses.index).all()
-        return {"network": n, "base": base_model, "bus_ids": [str(b) for b in n.buses.index]}
+        model = {"network": n, "base": base_model, "load_col": col, "gen_p": n.generators.p_set.to_numpy(float).copy(),
+                 "bus_ids": [str(b) for b in n.buses.index]}
+        self.set_inputs(model, sweep)
+        return model
+
+    def set_inputs(self, model, sweep):
+        import pandas as pd
+        n, col = model["network"], model["load_col"]
+        n.loads_t.p_set = pd.DataFrame(sweep["pd"][:, col], index=n.snapshots, columns=n.loads.index)
+        n.loads_t.q_set = pd.DataFrame(sweep["qd"][:, col], index=n.snapshots, columns=n.loads.index)
+        p = np.repeat(model["gen_p"][None, :], len(sweep["pg"]), axis=0)
+        p[:, sweep["gen_row"]] = sweep["pg"]
+        n.generators_t.p_set = pd.DataFrame(p, index=n.snapshots, columns=n.generators.index)
 
     def solve(self, model, threads=1):
         import pandas as pd

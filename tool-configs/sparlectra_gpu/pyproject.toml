@@ -1,0 +1,20 @@
+# Dependencies of the sparlectra_gpu benchmark image: the same as the sparlectra image
+# (the Python harness plus juliacall). The Julia side (Sparlectra.jl, CUDA.jl,
+# CUDSS.jl) is pinned by julia/Project.toml and julia/Manifest.toml. See
+# adapters/sparlectra_gpu_adapter.py for how it is driven.
+[project]
+name = "grid-bench-sparlectra-gpu"
+version = "0.1.0"
+requires-python = "==3.13.*"
+dependencies = [
+    "numpy>=2.2",
+    "scipy>=1.15",
+    "pytest>=8.3",
+    "pytest-benchmark>=5.1",
+    "pytest-timeout>=2.3",
+    "juliacall==0.9.37",
+]
+
+[tool.uv]
+package = false
+exclude-newer = "P7D"

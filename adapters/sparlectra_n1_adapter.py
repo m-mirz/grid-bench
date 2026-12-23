@@ -1,13 +1,12 @@
-"""Sparlectra: N-1 contingency analysis as a loop of `runpf_rectangular!`
-(`loop`).
+"""Sparlectra: N-1 contingency analysis as a loop of `runpf!` (`loop`).
 
-Sparlectra's scenario engine runs N-1 outages, but each result is a set of
+Sparlectra's contingency batch (`Sparlectra.Batch`) runs N-1 outages, but each result is a set of
 limit metrics, not the voltages of every bus, so it cannot be graded; the
 loop does what its outage does (`GridBenchSparlectra.solve_outage!`): the
 branch's status and both end statuses set to 0, the solve, the branch back
 in. The base case is the power-flow adapter's solve from the common flat
 start (`adapters/sparlectra_adapter.py`, its settings); every outage starts
-from the base solution, written into the nodes (`opt_flatstart=false`). One
+from the base solution, written into the nodes. One
 call into Julia per outage; Julia runs single-threaded.
 
 Outages are solved with `power_mode=true`, like the base case: the Ybus is
@@ -23,7 +22,7 @@ asserted by the MATPOWER numbers of its buses (`busOrigIdxDict`).
 import numpy as np
 
 from adapters.batch_adapter import LoopContingencyAdapter, base_case, outages
-from adapters.solver_adapter import MAX_ITERATIONS, TOLERANCE_PU, DidNotConverge
+from adapters.solver_adapter import MAX_ITERATIONS, DidNotConverge
 from adapters.sparlectra_adapter import SparlectraAdapter, _gb
 
 
@@ -34,8 +33,9 @@ class SparlectraN1(LoopContingencyAdapter):
     package = SparlectraAdapter.package
     language = SparlectraAdapter.language
     modules = SparlectraAdapter.modules
-    settings = SparlectraAdapter.settings | {"mode": "loop", "start": "base-case solution (opt_flatstart=false)"}
+    settings = SparlectraAdapter.settings | {"mode": "loop", "start": "base-case solution"}
     single = SparlectraAdapter()
+    julia = SparlectraAdapter.julia
     version = SparlectraAdapter.version
     dependencies = SparlectraAdapter.dependencies
 
@@ -47,11 +47,11 @@ class SparlectraN1(LoopContingencyAdapter):
         return {"single": model, "outages": out, "jl": jl_out, "bus_ids": ids}
 
     def solve_base(self, model):
-        if _gb().solve_base_b(model["single"], model["jl"], TOLERANCE_PU, MAX_ITERATIONS) < 0:   # solve_base!
+        if _gb().solve_base_b(model["single"], model["jl"], self.single.config) < 0:   # solve_base!
             raise DidNotConverge(f"base case: NR did not converge in {MAX_ITERATIONS} iterations")
 
     def solve_outage(self, model, k):
-        if _gb().solve_outage_b(model["single"], model["jl"], k + 1, TOLERANCE_PU, MAX_ITERATIONS) < 0:
+        if _gb().solve_outage_b(model["single"], model["jl"], k + 1, self.single.config) < 0:
             raise DidNotConverge(f"outage {k}: NR did not converge in {MAX_ITERATIONS} iterations")
 
     def voltages(self, model):

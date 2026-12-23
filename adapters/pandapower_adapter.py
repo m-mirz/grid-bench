@@ -9,7 +9,11 @@ Inputs:
   shows large residuals where that conversion changes the problem (e.g.
   case300, case3120sp). That is reported as pandapower's result, not fixed.
   pandapower creates bus index = MATPOWER bus number - 1.
-- cgmes (fixtures and converted cases): `from_cim` (cim2pp);
+- cgmes (fixtures and converted cases): `from_cim` (cim2pp). In 3.5.6 it
+  reads no CGMES 3.0 file with a line in it (AttributeError `inService`:
+  3.5.0 began to use the attribute without adding it to the table;
+  pandapower issue 3322, fixed after 3.5.6), so all of these cases fail.
+  What follows was found with 3.3.3, which reads them;
   `net.bus.cim_topnode` is the TopologicalNode. cim2pp drops the sign of a
   negative ACLineSegment reactance (converted case300: -48.89 ohm in the
   file, +48.89 ohm in `net.line`); the oracle reports it. It needs a slack

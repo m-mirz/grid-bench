@@ -13,7 +13,7 @@ dependencies = [
     "pytest>=8.3",
     "pytest-benchmark>=5.1",
     "pytest-timeout>=2.3",
-    "lightsim2grid==1.1.0",
+    "lightsim2grid==1.3.2",
 ]
 
 # Only for compiling lightsim2grid from its sdist in the Dockerfile's builder

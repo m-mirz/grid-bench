@@ -15,8 +15,8 @@
   },
   "pandapower": {
     "case14": "ok",
-    "cgmes_powerflow": "solved",
-    "case14@cimoxide": "ok",
+    "cgmes_powerflow": "failed",
+    "case14@cimoxide": "failed",
     "case33bw": "ok",
     "case14~exact": "ok",
     "case33bw~exact": "ok",
@@ -140,5 +140,17 @@
   "rustpower": {
     "case14": "ok",
     "case33bw": "ok"
+  },
+  "gridoxide": {
+    "case14": "ok",
+    "case33bw": "ok",
+    "case14~exact": "ok",
+    "case33bw~exact": "ok",
+    "pglib_opf_case14_ieee": "ok",
+    "case14#sweep": "ok",
+    "case33bw#sweep": "ok",
+    "case14#n1": "ok",
+    "case14#dc": "ok",
+    "case14#dcn1": "ok"
   }
 }

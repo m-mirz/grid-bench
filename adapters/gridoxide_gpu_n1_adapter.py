@@ -9,15 +9,14 @@ changed values as a delta on the intact Y-bus, which two kernels apply to
 the rows it touches. (An outage that splits the network would go to the
 CPU; no outage here does, `cases.contingency`.)
 
-Input and joins: the batch adapter's model and session. Outages are joined
-by branch row: `branch_rows()` maps gridoxide's flat branch order (lines,
-then transformers) to rows of the `.m`'s branch matrix, and each outage is
-the flat branch at its row, one branch per contingency, in the case's
-order; the row's buses are asserted against the outage file's.
+Input: the batch adapter's model and session. Outages and their joins: the CPU
+adapter's (`outage_ids` in adapters/gridoxide_n1_adapter.py), one branch per
+contingency by its row in the `.m`'s branch matrix, its buses asserted against
+the outage file's.
 
 Settings: the batch adapter's. The timed call is the base case from flat
-start, `solve_contingencies` and `voltages()`. `capacity=1024`:
-case1354pegase#n1-full is two chunks, case2869pegase's four,
+start and `solve_contingencies`, which copies the voltages to the host.
+`capacity=1024`: case1354pegase#n1-full is two chunks, case2869pegase's four,
 case9241pegase's fifteen. An outage that does not converge raises
 DidNotConverge with the count.
 
@@ -33,20 +32,20 @@ only GPU tool here of which that holds.
     case2869pegase#n1-full   0.61       0.26, 1 failed    out of memory        (0.27)
     case9241pegase#n1-full   2.24       0.86, 16 failed   out of memory        (1.26)
 
-gpusim2grid and ExaPF.jl both run cuDSS 0.8.0, and both fail
+gpusim2grid's figures here are 0.2.0rc0's. Since 0.4.0 it runs cuDSS 1.0.0,
+accepts all of case2869pegase#n1 and is faster on every `#n1` case
+(adapters/gpusim2grid_n1_adapter.py). In that comparison it and ExaPF.jl both
+ran cuDSS 0.8.0, and both failed
 case2869pegase#n1, which gridoxide on 1.0.0 solves whole. gpusim2grid is
 accepted only on case1354pegase#n1 and case9241pegase#n1, 1.1-1.3x faster
 there, for the batch adapter's reasons (e35773e's message said 1.1-2.6x,
 counting the `#n1-full` cases, which gpusim2grid fails); 30 CPU threads are
 faster than gridoxide on every N-1 case (1.8-5.4x).
 """
-import numpy as np
-
-from adapters.batch_adapter import BatchSolution, ContingencyAdapter, base_case, outages
-from adapters.gridoxide_gpu_adapter import CAPACITY, GridoxideGpu, session
-from adapters.solver_adapter import DidNotConverge
-from cases.matpower import F_BUS, T_BUS, parse_m
-from cases.registry import CASES
+from adapters.batch_adapter import ContingencyAdapter, base_case
+from adapters.gridoxide_batch_adapter import batch_solution, check
+from adapters.gridoxide_gpu_adapter import CAPACITY, GridoxideGpu, session, solve_base
+from adapters.gridoxide_n1_adapter import outage_ids
 
 
 class GridoxideGpuN1(GridoxideGpu, ContingencyAdapter):
@@ -57,27 +56,15 @@ class GridoxideGpuN1(GridoxideGpu, ContingencyAdapter):
                                         "start": "base-case solution", "capacity": CAPACITY}
 
     def load(self, case):
-        base = base_case(case)
-        model, gpu, ids = session(base)
-        out = outages(case)
-        flat = {row: k for k, row in enumerate(model.branch_rows())}
-        branch = parse_m(CASES[base]["file"])["branch"]
-        rows = out["branch_row"].astype(int)
-        assert np.array_equal(branch[rows, F_BUS].astype(int), out["from_bus"].astype(int))
-        assert np.array_equal(branch[rows, T_BUS].astype(int), out["to_bus"].astype(int))
-        contingencies = [[flat[int(r)]] for r in rows]
-        return {"model": model, "gpu": gpu, "ids": ids, "contingencies": contingencies, "v": None}
+        model, gpu = session(base_case(case))
+        return {"model": model, "gpu": gpu, "contingencies": [[i] for i in outage_ids(case, model)], "found": None}
 
     def solve(self, model, threads=1):
         assert threads == 1, "one GPU: threads are not a setting"
-        model["model"].solve(init="flat")
-        results = model["results"] = model["gpu"].solve_contingencies(model["contingencies"])
-        failed = sum(r.status != "converged" for r in results)
-        if failed:
-            raise DidNotConverge(f"{failed} of {len(results)} outages not below tolerance")
-        model["v"] = model["gpu"].voltages()
+        solve_base(model["model"])
+        found = model["gpu"].solve_contingencies(model["contingencies"])
+        check(found, "outages")
+        model["found"] = found
 
     def solution(self, model, case):
-        n, ids = len(model["contingencies"]), model["ids"]
-        vm, va = (np.frombuffer(b).reshape(n, len(ids)) for b in model["v"])
-        return BatchSolution(ids, vm, np.rad2deg(va))
+        return batch_solution(model["found"])

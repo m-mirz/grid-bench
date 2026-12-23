@@ -184,6 +184,19 @@ services:
     image: grid-bench/sparlectra:latest
     command: pytest benchmarks/sparlectra_benchmark.py --benchmark-json=/output/sparlectra.json
 
+  # Sparlectra with its CUDA extension: one NVIDIA GPU, as exapf_gpu. See adapters/sparlectra_gpu_adapter.py.
+  sparlectra_gpu:
+    <<: *bench
+    image: grid-bench/sparlectra_gpu:latest
+    command: pytest benchmarks/sparlectra_gpu_benchmark.py --benchmark-json=/output/gpu/sparlectra_gpu.json
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GRID_BENCH_GPU:-0}"]
+              capabilities: [gpu]
+
   p3s:
     <<: *bench
     image: grid-bench/p3s:latest

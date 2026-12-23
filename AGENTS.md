@@ -8,7 +8,8 @@ A benchmark of power system analysis software. v1 covers AC power flow for
 pandapower, p3s (pandapower's parallel solver, C++/KLU), lightsim2grid, PyPSA,
 power-grid-model, pypowsybl, VeraGrid, Sienna (PowerFlows.jl), ExaPF.jl (on
 its CPU backend, and on its CUDA backend as `exapf_gpu`, which needs an
-NVIDIA GPU), Sparlectra.jl and JuliaGrid.jl (all Julia, through juliacall), MATPOWER (GNU Octave),
+NVIDIA GPU), Sparlectra.jl (CPU, and its CUDA extension as `sparlectra_gpu`, which needs an
+NVIDIA GPU) and JuliaGrid.jl (all Julia, through juliacall), MATPOWER (GNU Octave),
 gpusim2grid (lightsim2grid's GPU companion, CUDA and cuDSS, which needs an
 NVIDIA GPU), rustpower (Rust, KLU, reading pandapower nets), and power-grid-model on CGMES through cgmes2pgm, and
 weighted least-squares state estimation for pandapower, power-grid-model,
@@ -18,10 +19,10 @@ and ExaModelsPower.jl (MadNLP, CPU backend; its own image, OPF only; on its
 CUDA backend as `examodelspower_gpu`, which needs an NVIDIA GPU) on
 PGLib-OPF cases, and batch power flow (a sweep of operating points per case)
 for every tool that reads `.m`: through the tool's own batch API at 1..n
-threads (power-grid-model, p3s, lightsim2grid) or on one thread (PyPSA,
+threads (power-grid-model, p3s, lightsim2grid, Sparlectra.jl) or on one thread (PyPSA,
 VeraGrid, Sienna, ExaPF.jl), or on one GPU (ExaPF.jl's CUDA backend,
-gpusim2grid), or a loop of single solves (pandapower, pypowsybl,
-Sparlectra.jl, JuliaGrid.jl, MATPOWER), and N-1 contingency analysis for the same tools
+Sparlectra.jl's, gpusim2grid), or a loop of single solves (pandapower, pypowsybl,
+JuliaGrid.jl, MATPOWER), and N-1 contingency analysis for the same tools
 but PyPSA (200 branch outages per transmission case, through a native
 contingency API where there is one; PyPSA has none, and a loop of its solves
 is too slow), and DC power flow and DC N-1 on MATPOWER's DC model
@@ -66,6 +67,9 @@ settings, a tool-independent oracle).
    (`adapters/batch_adapter.py`): every scenario the power-flow problem,
    started from the tool's own solution of the base case (solved from flat
    start in the same timed call), never from another scenario's result, the
+   sweep's values given to the tool from plain arrays in the same timed call
+   (`set_inputs`: new on every sweep, so part of its cost; its share recorded
+   as `input_ms`), joins and base values prepared in `load`, untimed, the
    tool's own thread setting with BLAS pinned to one thread, every scenario
    of every thread count graded. N-1 (`ContingencyAdapter`, same module):
    the same, every outage started from the base-case solution, as
@@ -146,13 +150,16 @@ tool-configs/examodelspower_gpu/Dockerfile, julia/   ExaModelsPower.jl on CUDA: 
              GridBenchExaModelsPower plus MadNLPGPU, CUDA.jl and CUDSS.jl (MadNLP 0.9 holds them at
              CUDA.jl 5, CUDSS 0.6), the runtime fixed by LocalPreferences.toml; needs-gpu, like exapf_gpu
 tool-configs/sparlectra/Dockerfile, julia/   the same for Sparlectra.jl (GridBenchSparlectra, se.jl: estimation)
+tool-configs/sparlectra_gpu/Dockerfile, julia/   Sparlectra.jl's CUDA extension: sparlectra's GridBenchSparlectra
+             plus CUDA.jl and CUDSS.jl, like exapf_gpu; power flow and batch; needs-gpu
 tool-configs/p3s/Dockerfile           compiles p3s's C++/KLU extension (not on PyPI) from pinned sources,
              with OpenMP for its batch solver (libgomp from the same pinned gcc image)
 tool-configs/lightsim2grid/Dockerfile   compiles lightsim2grid from its pinned sdist with p3s's compiler
              and flags, in place of the PyPI wheel, so the two C++/KLU solvers share a build
 tool-configs/<tool>/pom.xml, jars.sha256   a Java library (opencgmes, powsybl): exact versions, and the
              SHA-256 of every jar they resolve to; built by docker/java-tool.dockerfile
-docker/      base.dockerfile, tool.dockerfile, java-tool.dockerfile, docker-compose.yml, build.sh, run_*.sh
+docker/      base.dockerfile, tool.dockerfile, java-tool.dockerfile, docker-compose.yml, build.sh, run_*.sh,
+             common.sh (what the run scripts share: problems, groups and result directory of a tool)
 tests/       the oracle's own tests (test_wls.py: state estimation, test_opf.py: AC-OPF, test_batch.py and
              test_contingency.py: sweeps and outages, test_dc.py: DC), and the converter's
              (exactness + planted errors)
@@ -170,9 +177,10 @@ docs/index.html  generated site
 docker/build.sh [tool ...]                     # images (base, harness, tools)
 docker/lock.sh                                 # re-resolve every uv.lock and Julia Manifest.toml (review, then commit)
 docker/run_benchmark.sh [tool ...] [-- --groups smoke]   # prep, oracle tests, tools, reports
-docker/run_single.sh pandapower --cases case14,case300   # one tool, quick iteration
-GRID_BENCH_RESULTS=gpu docker/run_single.sh exapf_gpu    # into results-docker/gpu/ (published with the rest); a baseline likewise
-GRID_BENCH_RESULTS=gpu docker/run_single.sh gpusim2grid --groups smoke,scaling,feature,large   # with the large batches
+docker/run_benchmark.sh                        # what is published of every tool: a GPU tool into results-docker/gpu/,
+                                               # with `large` where tool-configs/<tool>/large-problems says so
+docker/run_single.sh pandapower --cases case14,case300 --problems pf,se   # one tool, quick iteration
+GRID_BENCH_RESULTS=gpu docker/run_single.sh lightsim2grid --problems pf,batch,n1   # a CPU baseline, into results-docker/gpu/
 docker compose -f docker/docker-compose.yml run --rm reports   # regenerate reports only
 
 ./setup.sh                                     # native: oracle and case prep only (tools run in images)
@@ -206,7 +214,9 @@ internal compose network; the run scripts stop the sidecar afterwards.
 5. A service in `docker/docker-compose.yml`, copy another. A tool that
    needs more than Python packages brings `tool-configs/<tool>/Dockerfile`
    (built by `docker/build.sh` in place of `docker/tool.dockerfile`; see
-   sienna's, which adds Julia).
+   sienna's, which adds Julia). One that needs a GPU has an empty
+   `needs-gpu` file there; one to be compared on the large batches or OPF
+   cases a `large-problems` file, a problem per line.
 6. `docker/build.sh <tool> && docker/run_single.sh <tool> --groups smoke`.
    Then check the oracle: on case14 a correct tool shows residuals around
    1e-9 MVA. If it does not, find out why before anything else.
@@ -226,7 +236,10 @@ internal compose network; the run scripts stop the sidecar afterwards.
    `BatchAdapter` (a native batch API, timed per thread count) or
    `LoopBatchAdapter` (the base case, then every scenario from its solution
    on the power-flow adapter's model, one thread), in `BATCHES`, `create_benchmarks("<tool>", "batch")`,
-   `<tool>-batch.json`. Scenarios are joined by bus number and gen row. On
+   `<tool>-batch.json`. Scenarios are joined by bus number and gen row, in
+   `load`; `set_inputs`, timed, turns the sweep's arrays into what the API
+   takes, in bulk. Give it another sweep (the scenarios reversed) and check
+   that the result follows. On
    `case14#sweep` a correct tool shows residuals around 1e-9 MVA on all 100
    scenarios, at every thread count. N-1 likewise: `<tool>_n1_adapter.py`
    on `ContingencyAdapter` or `LoopContingencyAdapter`, in `CONTINGENCIES`,
@@ -339,9 +352,12 @@ change to `tools/`, and commit what it writes. Conventions:
   median over its size), at one thread and at each tool's fastest thread
   count, with a thread-scaling plot (small multiples, one per case) for
   APIs that take a thread count.
+  A sweep's time includes its input (`input_ms`, shown on hover); a tool
+  whose results predate that is named under the chart until it is rerun.
   Scaling numbers depend on the machine: `grid_bench.cpus` in each JSON
   records the cores the run had. Large batches (group `large`) are timed
-  at one thread and every core only (`case_thread_counts`): the counts
+  at one thread and every core only, 10 000-point sweeps at every core only
+  (`case_thread_counts`; the 1-thread view shows `·` there): the counts
   between would cost a CPU baseline hours, and the plot has them from the
   default cases.
 - CIM has operations instead of a solve (Import, Export, Validate,
@@ -358,11 +374,13 @@ change to `tools/`, and commit what it writes. Conventions:
   records a device, `dependencies.gpu`); a CPU baseline there compares the
   two machines and is not published. `machines` stops the report if one
   problem's CPU tools, or its GPU tools, ran on different CPUs or devices, so
-  a move to other hardware reruns all of them. Run GPU tools with
-  `GRID_BENCH_RESULTS=gpu` and `--groups smoke,scaling,feature,large`; a run
-  writes each tool's JSON whole, so `--groups large` alone would drop the
-  other cases from it. CPU tools chosen to compare with them run the same
-  groups at the top level. A large case a tool was not asked to run shows
+  a move to other hardware reruns all of them. The run scripts put a GPU
+  tool's (`needs-gpu`) results in `gpu/`, all of them: the same problem at
+  the top level too would stop the report. They add the `large` cases for
+  the problems named in `tool-configs/<tool>/large-problems`: the GPU tools',
+  and those of the CPU tools chosen to compare with them. A run writes each
+  tool's JSON whole, so `--groups large` alone would drop the other cases
+  from it. A large case a tool was not asked to run shows
   `·` (`skipped`), never a failure. The default thread view is the fastest
   count, which is the comparison; GPU tools have no thread count and are
   left out of the 1-thread view.
@@ -388,8 +406,7 @@ registry at a commit at least 7 days old (`REGISTRY_COMMIT` in `setup.jl`;
 move it forward deliberately, like `exclude-newer`; the one exception is
 sparlectra, pinned to its newest release on purpose, see its `setup.jl`;
 p3s likewise, through `exclude-newer-package` in its `pyproject.toml`,
-and gpusim2grid, which has no release, at the newest commit of its main
-branch, see its Dockerfile; ToOp, which has none either, at a commit of its
+and gpusim2grid, at the commit of its newest release, see its Dockerfile; ToOp, which has none either, at a commit of its
 main branch at least 7 days old, its tarball by SHA-256),
 the Fuseki jar by SHA-256 (`docker/fuseki/Dockerfile`), GNU Octave by the
 official image's digest and the MATPOWER release zip by SHA-256
