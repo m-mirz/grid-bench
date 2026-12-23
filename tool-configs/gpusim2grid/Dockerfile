@@ -61,7 +61,7 @@ RUN mkdir -p /opt/cuda-rt \
     && cp -a /opt/cudss/lib/libcudss*.so* /opt/cuda-rt/ \
     && cp -L /usr/local/cuda/lib64/libcudart.so.12 /opt/cuda-rt/ \
     && python -m zipfile -e /wheels/gpusim2grid-*.whl /tmp/g2g \
-    && LD_LIBRARY_PATH=/opt/cudss/lib:/usr/local/cuda/lib64 ldd /tmp/g2g/gpusim2grid/*.so /opt/cudss/lib/libcudss.so.0 \
+    && LD_LIBRARY_PATH=/opt/cudss/lib:/usr/local/cuda/lib64 ldd /tmp/g2g/gpusim2grid/*.so /opt/cudss/lib/libcudss.so.1 \
        | awk '$3 ~ "^/usr/local/cuda" {print $3}' | sort -u | xargs -r cp -L -t /opt/cuda-rt/
 
 FROM grid-bench/base:latest

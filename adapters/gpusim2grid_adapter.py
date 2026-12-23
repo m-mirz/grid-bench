@@ -43,6 +43,7 @@ Settings:
   (`rss_*`) is host memory; device memory is not measured.
 """
 import ctypes
+import glob
 import os
 
 import numpy as np
@@ -63,8 +64,9 @@ def cuda_versions() -> dict[str, str]:
     cuda.cuDriverGetVersion(ctypes.byref(driver))
     cudart.cudaRuntimeGetVersion(ctypes.byref(runtime))
     v = lambda x: f"{x // 1000}.{x % 1000 // 10}"
-    cudss = os.path.realpath("/opt/cuda-rt/libcudss.so.0").rpartition(".so.")[2]
-    return {"gpu": name.value.decode(), "cuda_driver": v(driver.value), "cuda_runtime": v(runtime.value), "cudss": cudss}
+    (cudss,) = glob.glob("/opt/cuda-rt/libcudss.so.*.*")   # the full version, whatever its major; none or two raise
+    return {"gpu": name.value.decode(), "cuda_driver": v(driver.value), "cuda_runtime": v(runtime.value),
+            "cudss": os.path.basename(cudss).rpartition(".so.")[2]}
 
 
 def solved_grid(case: str):
