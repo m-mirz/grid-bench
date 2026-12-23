@@ -10,6 +10,9 @@ machine.
 - Update the tool pins. Most are from October 2026, and pypowsybl, PyPSA,
   rustpower and VeraGrid (a major version) have since had releases; the Julia packages are not checked yet. One tool at a
   time, with its smoke cases.
+  Done on 2026-12-23: gridoxide (its batch at 946c37e, the rest at d3c1bce),
+  lightsim2grid, pandapower, power-grid-model, gpusim2grid, Sparlectra (CPU
+  and, new, GPU).
 - Try the new cases on every tool, by name: `pglib_case19402_goc` (power flow
   and `#dc`), and `pglib_opf_case78484_epigrids` on those that run the large
   OPF cases. A solve over 15 minutes passes the test's timeout: `too_slow`.
