@@ -15,8 +15,8 @@
   },
   "pandapower": {
     "case14": "ok",
-    "cgmes_powerflow": "solved",
-    "case14@cimoxide": "ok",
+    "cgmes_powerflow": "failed",
+    "case14@cimoxide": "failed",
     "case33bw": "ok",
     "case14~exact": "ok",
     "case33bw~exact": "ok",

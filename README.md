@@ -59,8 +59,8 @@ is traced to its cause in the tool's adapter docstring (`adapters/`).
     a zero cost appended where a case has none.
 - **Read as CGMES, some of those problems disappear.** pypowsybl solves every
   cimoxide-converted case exactly, including the three its MATPOWER importer gets
-  wrong. The CGMES importers have their own losses: pandapower drops the
-  sign of negative reactances, VeraGrid drops phase shifts.
+  wrong. The CGMES importers have their own losses: pandapower dropped the
+  sign of negative reactances in 3.3.3 (3.5.6 reads none of these files), VeraGrid drops phase shifts.
 - **power-grid-model's** experimental voltage regulation either diverges or
   holds the slack off its setpoint, on every MATPOWER case.
 - **Sparlectra.jl's model is exact** (every MATPOWER case it converges on passes).
@@ -338,7 +338,7 @@ output is graded but not solved by default.
 
 | tool | MATPOWER input | CGMES input | solver |
 |---|---|---|---|
-| pandapower | `from_mpc` (.mat) | `from_cim` | `runpp`, NR, numba |
+| pandapower | `from_mpc` (.mat) | `from_cim` (3.5.6 fails on files with lines; fixed upstream, not released yet) | `runpp`, NR, numba |
 | pandapower (p3s) | `from_mpc` (.mat) | `from_cim` (no slack for p3s: it reads only `ext_grid`) | `NewtonPowerflowCpp` (nr_klu, KLU), its own Ybus |
 | lightsim2grid | `init_from_matpower` (.mat) | — | `NRSing_KLU` (single-slack NR, KLU), built from its sdist with p3s's flags |
 | PyPSA | `import_from_pypower_ppc`, transformers as pi-model | — | `pf()` |
