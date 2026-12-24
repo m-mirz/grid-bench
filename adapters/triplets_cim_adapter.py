@@ -4,38 +4,32 @@ triples, on polars, with CIM/XML export and SHACL validation.
 Installed as `triplets[polars,sparql,oxigraph]`: triplets picks its engines
 by what is installed (parser, export, SPARQL, validation alike), and these
 are the extras its docs name for speed. Without `oxigraph`, the shapes'
-`sh:sparql` constraints run on rdflib: Svedala's validation took 430 s
-instead of 4 s, and found 10 more violations (17,361 against 17,351), a
-difference between triplets' own engines, left as it is.
+`sh:sparql` constraints run on rdflib: with triplets 0.2.0, Svedala's
+validation took 430 s instead of 4 s, and found 10 more violations (17,361
+against 17,351), a difference between triplets' own engines, left as it is.
 
 - import: `polars.read_RDF` on the case's files (the polars engine, as in
   cim-bench).
 - export: `export_to_cimxml` with the CGMES 3.0 export schema
   (`ENTSOE_CGMES_3_0_0_552_ED1`), one XML file per input instance
   (`XML_PER_INSTANCE`, no zip), to memory, then written into the output
-  directory. Written to memory because triplets 0.2.0 names the files it
+  directory. Written to memory because triplets names the files it
   writes after their absolute source paths, so `export_base_path` is
   dropped by `os.path.join` and it writes over the source files.
-- validate: `read_RDF` on the files, then `.shacl.validate` against the
-  ENTSO-E CGMES 3.0 shapes for these profiles (`cases.registry.CIM_SHAPES`;
+- validate: `read_RDF` on the files, then `.validation.shacl.validate` against
+  the ENTSO-E CGMES 3.0 shapes for these profiles (`cases.registry.CIM_SHAPES`;
   triplets ships no rules of its own) with the same export schema as
-  `rdf_map`, the default engine (polars, delegating `sh:sparql` to
-  oxigraph). triplets compiles shapes once per process, keyed by content:
-  the untimed warm-up compiles them and the timed rounds reuse them, as a
-  user validating several models does. The polars engine skips what it
-  cannot express (sequence paths, `sh:targetNode`, `sh:target`; it says so
-  in warnings); `engine="pyshacl"` would cover them, at rdflib's speed.
-  Where RealGrid's validation time goes (230 s): almost all of it in
-  evaluating the shapes' `sh:sparql` queries on oxigraph, and 207 s in
-  three of them (Terminal phases, and twice BaseVoltage against the
-  equipment container). triplets binds `$this` by appending a `VALUES
-  ?this {...}` block (6,683 or 7,561 focus nodes) at the end of each
-  query's WHERE clause, after its OPTIONALs and FILTERs, and oxigraph joins
-  it last: it evaluates the pattern for every equipment first. With the
-  same block at the start of the WHERE clause (the same query under SPARQL
-  semantics), each of the three runs in under 0.1 s instead of 41-119 s,
-  with the same (empty) result. Jena, which binds `$this` before
-  evaluating, does not pay this. Reported, not worked around.
+  `rdf_map`, and `rdf_map_scope="*"`: every profile of that schema, since the
+  files hold several (EQ with operation and short circuit data, SSH, TP, SV)
+  and are checked as one model. Default engine: polars, with `sh:sparql`
+  constraints and SPARQL targets on oxigraph. triplets compiles shapes once
+  per process, keyed by content: the untimed warm-up compiles them and the
+  timed rounds reuse them, as a user validating several models does. The
+  polars engine skips what it cannot express (some `sh:path` forms,
+  `sh:nodeKind sh:BlankNode`; it says so in warnings); `engine="pyshacl"`
+  would cover them, at rdflib's speed.
+  The type of an object that is in EQ and in SSH is checked once; triplets
+  0.2.0 checked it once per file, so its counts are higher.
 - Not done: no `lexical=False`, no `context` enrichment of the report.
 """
 from collections import Counter
@@ -73,7 +67,8 @@ class TripletsCim(CimAdapter):
         from triplets.export_schema import schemas
         # an empty glob would validate against nothing, silently
         assert CIM_SHAPES, "no SHACL shapes: is data/application-profiles-library checked out?"
-        found = self.load(case).shacl.validate([str(p) for p in CIM_SHAPES], rdf_map=schemas.ENTSOE_CGMES_3_0_0_552_ED1)
+        found = self.load(case).validation.shacl.validate(
+            [str(p) for p in CIM_SHAPES], rdf_map=schemas.ENTSOE_CGMES_3_0_0_552_ED1, rdf_map_scope="*")
         return {"violations": len(found), "by_severity": dict(Counter(found["SEVERITY"]))}
 
     def counts(self, model):
