@@ -1,0 +1,22 @@
+# Dependencies of the potpourri benchmark image. The tool is pinned exactly: a
+# version change is a deliberate, recorded event, never a side effect of a
+# rebuild. See adapters/potpourri_opf_adapter.py for how it is driven.
+#
+# numba is what pandapower uses to speed up its power flow; potpourri runs one
+# while building a model, so it belongs in the image (potpourri's own
+# environment.yaml installs it too).
+[project]
+name = "grid-bench-potpourri"
+version = "0.1.0"
+requires-python = "==3.13.*"
+dependencies = [
+    "pytest>=8.3",
+    "pytest-benchmark>=5.1",
+    "pytest-timeout>=2.3",
+    "opf-potpourri==0.11.0",
+    "numba>=0.68.1",
+]
+
+[tool.uv]
+package = false
+exclude-newer = "P7D"

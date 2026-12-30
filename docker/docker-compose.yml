@@ -210,6 +210,12 @@ services:
     image: grid-bench/powermodels:latest
     command: pytest benchmarks/powermodels_opf_benchmark.py --benchmark-json=/output/powermodels-opf.json
 
+  # AC-OPF only (no power-flow benchmark): see adapters/potpourri_opf_adapter.py.
+  potpourri:
+    <<: *bench
+    image: grid-bench/potpourri:latest
+    command: pytest benchmarks/potpourri_opf_benchmark.py --benchmark-json=/output/potpourri-opf.json
+
   # AC-OPF only (no power-flow benchmark): see adapters/examodelspower_opf_adapter.py.
   examodelspower:
     <<: *bench
