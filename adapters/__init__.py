@@ -44,6 +44,7 @@ def _instantiate(path: str):
 # AC optimal power flow, by the same tool names.
 OPTIMIZERS = {
     "pandapower": "adapters.pandapower_opf_adapter:PandapowerOptimizer",
+    "potpourri": "adapters.potpourri_opf_adapter:PotpourriOptimizer",
     "veragrid": "adapters.veragrid_opf_adapter:VeragridOptimizer",
     "examodelspower": "adapters.examodelspower_opf_adapter:ExamodelspowerOptimizer",
     "examodelspower_gpu": "adapters.examodelspower_gpu_opf_adapter:ExamodelspowerGpuOptimizer",

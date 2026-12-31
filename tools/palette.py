@@ -35,7 +35,11 @@ tools and its CPU baselines. A reference implementation is no language:
 neutral ink, MATPOWER dashed, PowerModels.jl (PGLib-OPF's reference) dotted.
 
 The site keys a line's pattern and its dark step on the light hex, so two
-tools on one step differ in the last digit (one unit off): lightsim2grid,
+tools on one step differ in the last digit (one unit off): PyPSA and potpourri (the
+OPF chart has no PyPSA; the dataviz validator on pandapower, VeraGrid, potpourri,
+JuliaGrid, ExaModelsPower, gridoxide and MATPOWER finds the same worst pair as
+without potpourri, #035eb9 against #2a78d6, dE 8.5, and for potpourri only
+PyPSA's 2.9:1 contrast warning, relieved by labels); lightsim2grid,
 gpusim2grid and its LODF DC N-1; pandapower, ToOp and triplets; Sparlectra,
 ExaPF.jl on a GPU and ExaModelsPower.jl; ExaPF.jl and ExaModelsPower.jl on a GPU;
 cimoxide, gridoxide (#8b3201, its CPU tool, PR #28) and gridoxide on a GPU.
@@ -53,6 +57,7 @@ STYLES = {
     "#2a78d6": ("#3987e5", SOLID),     # pandapower       python  base
     "#4996f6": ("#5aa3ff", DASHED),    # PyPSA            python  1
     "#035eb9": ("#176ac6", DOTTED),    # VeraGrid         python  2
+    "#4996f7": ("#5aa3fe", LONG),      # potpourri        python  1 (PyPSA's step: never on one chart, no OPF in PyPSA)
     "#2a78d7": ("#3987e6", DASHDOT),   # ToOp (GPU)       python  base
     "#2a78d8": ("#3987e7", DASHED),    # triplets         python  base
     "#eda100": ("#c98500", SOLID),     # lightsim2grid    c++     base
